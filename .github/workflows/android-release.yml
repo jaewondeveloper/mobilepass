@@ -52,6 +52,35 @@ jobs:
           APK=$(find app/build/outputs/apk/native/release -name '*.apk' | head -1)
           $ANDROID_HOME/build-tools/*/apksigner verify --print-certs "$APK" || true
 
+      - name: 16KB 메모리 페이지 크기 지원 확인 (네이티브 라이브러리 정렬)
+        run: |
+          set -e
+          AAB=$(find app/build/outputs/bundle/nativeRelease -name '*.aab' | head -1)
+          D=$(mktemp -d)
+          unzip -q "$AAB" -d "$D"
+          bad=0
+          # arm64-v8a 만 봐도 충분하다(32비트는 16KB 대상이 아님). base/lib/<abi>/*.so 형태로 들어 있다.
+          for so in "$D"/base/lib/arm64-v8a/*.so; do
+            [ -f "$so" ] || continue
+            align=$(readelf -lW "$so" 2>/dev/null | awk '/^ *LOAD/{print $NF}' | sort -u)
+            ok=1
+            for a in $align; do
+              v=$((a))
+              if [ "$v" -lt 16384 ]; then ok=0; fi
+            done
+            if [ "$ok" = "1" ]; then
+              echo "OK   16KB 정렬: $(basename "$so") ($align)"
+            else
+              echo "::error::16KB 미만 정렬: $(basename "$so") ($align)"
+              bad=1
+            fi
+          done
+          if [ "$bad" = "1" ]; then
+            echo "::error::16KB 페이지 크기를 지원하지 않는 네이티브 라이브러리가 있습니다 — 플레이 콘솔이 거부합니다."
+            exit 1
+          fi
+          echo "모든 네이티브 라이브러리가 16KB 페이지 크기를 지원합니다."
+
       - uses: actions/upload-artifact@v4
         with:
           name: mobilepass-native-release-aab
