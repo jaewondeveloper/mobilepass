@@ -23,7 +23,7 @@ jobs:
           LIVE_NEIS: "1"
         run: |
           set -o pipefail
-          ./gradlew --no-daemon testWebDebugUnitTest testNativeDebugUnitTest -i 2>&1 | grep -E '@@LIVE|FAILED|BUILD|tests completed|^e: |error:|What went wrong|Exception|AssertionError'
+          ./gradlew --no-daemon testWebDebugUnitTest testNativeDebugUnitTest -i 2>&1 | grep -E -A5 '@@LIVE|FAILED|BUILD|tests completed|^e: |error:|What went wrong|^\* Try|^> |Exception|AssertionError|Caused by|at kr\.jdms'
 
       - name: 글자 위치 JSON 출력 (로그에서 원본 HTML 수치와 비교)
         if: always()
