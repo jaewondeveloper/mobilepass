@@ -80,12 +80,13 @@ class CardParserTest {
         val p = CardParser.parse(back)
         assertTrue(p.hasSchool); assertTrue(p.hasPrincipal); assertTrue(p.hasAddress); assertTrue(p.hasTel)
         assertEquals("2028-02-28", p.expiry)
+        assertEquals("2012-02-27", p.birth)
         assertEquals("신재원", p.name)
     }
 
     @Test fun frontSideIsNotBackSide() {
         val p = CardParser.parse(listOf(OcrLine("신 재 원"), OcrLine("중동중학교")))
-        assertTrue(!p.hasPrincipal); assertTrue(!p.hasAddress); assertTrue(!p.hasTel); assertNull(p.expiry)
+        assertTrue(!p.hasPrincipal); assertTrue(!p.hasAddress); assertTrue(!p.hasTel); assertNull(p.expiry); assertNull(p.birth)
     }
 
     @Test fun otherSchoolBackIsRejected() {
@@ -98,6 +99,13 @@ class CardParserTest {
         assertTrue(CardParser.frontNameMatches(front, "신재원"))
         assertTrue(!CardParser.frontNameMatches(front, "홍길동"))
         assertTrue(CardParser.frontHasSchool(front))
+    }
+
+    @Test fun birthExtraction() {
+        assertEquals("2012-02-27", CardParser.extractBirth("생년월일:2012.02.27."))
+        assertEquals("2012-02-27", CardParser.extractBirth("이름:신재원생년월일:2012.02.27.유효기간:2025.3.4.~2028.2.28."))
+        assertNull(CardParser.extractBirth("유효기간:2025.3.4.~2028.2.28."))  // 생년월일 라벨이 없으면 날짜만으론 안 읽음
+        assertNull(CardParser.extractBirth("생년월일:2012.13.40."))          // 범위를 벗어난 월/일은 거른다
     }
 
     @Test fun expiryRule() {

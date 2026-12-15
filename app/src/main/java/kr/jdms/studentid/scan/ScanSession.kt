@@ -4,6 +4,7 @@ package kr.jdms.studentid.scan
 object ScanSession {
     @Volatile var name: String? = null
     @Volatile var expiry: String? = null
+    @Volatile var birth: String? = null     // 생년월일 'yyyy-MM-dd' (뒷면에서 읽음)
 
-    fun clear() { name = null; expiry = null }
+    fun clear() { name = null; expiry = null; birth = null }
 }

@@ -11,9 +11,10 @@ data class Observation(
     val hasAddress: Boolean = false,
     val hasTel: Boolean = false,
     val expiry: String? = null,          // 유효기간 끝 'yyyy-MM-dd'
+    val birth: String? = null,           // 생년월일 'yyyy-MM-dd'
 )
 
-data class ScanResult(val code: String, val name: String, val expiry: String = "")
+data class ScanResult(val code: String, val name: String, val expiry: String = "", val birth: String = "")
 
 /**
  * 최근 프레임들의 결과를 모아 값을 확정한다. (안드로이드 의존성 없음)
@@ -85,6 +86,12 @@ class ScanConsensus(private val window: Int = 6) {
         return leader(m, 1)
     }
 
+    fun leadingBirth(): String? {
+        val m = HashMap<String, Int>()
+        for (e in entries) e.birth?.let { m.merge(it, 1, Int::plus) }
+        return leader(m, 1)
+    }
+
     /** 합의된 최종 결과. 아직이면 null. */
     fun result(): ScanResult? {
         if (!schoolSeen) return null
@@ -92,7 +99,8 @@ class ScanConsensus(private val window: Int = 6) {
         val name = leadingName() ?: return null
         if (!backSeen) return null           // 중동중학교 학생증 뒷면 양식(교장·주소·전화)이 모두 보여야 한다
         val expiry = leadingExpiry() ?: return null
-        return ScanResult(code, name, expiry)
+        val birth = leadingBirth() ?: return null
+        return ScanResult(code, name, expiry, birth)
     }
 
     companion object {

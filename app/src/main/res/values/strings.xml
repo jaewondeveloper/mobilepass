@@ -26,6 +26,7 @@
     <string name="face_self_front">정면을 바라봐 주세요</string>
     <string name="face_self_hold">정면을 보고 잠시 유지해 주세요</string>
     <string name="face_self_blink">눈을 한 번 깜빡여 주세요</string>
+    <string name="face_self_turn">실물 확인을 위해 고개를 좌우로 천천히 한 번 돌려주세요</string>
     <string name="face_self_dark">얼굴이 어두워요. 밝은 곳으로 이동해 주세요</string>
     <string name="face_self_glare">얼굴에 빛이 너무 강해요. 조명을 피해주세요</string>
     <string name="face_self_working">확인하는 중이에요...</string>

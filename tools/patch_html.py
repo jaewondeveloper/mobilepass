@@ -39,7 +39,7 @@ def sub(old, new, count=1):
 sub("var S = { reg: null, engineReady: false,",
     "var S = { reg: (function () { try { var j = window.SidNative && window.SidNative.getRegistration(); return j ? JSON.parse(j) : null; } catch (e) { return null; } })(), engineReady: false,")
 sub("    S.reg = { name: name, code: code };\n    S.rev++;",
-    "    S.reg = { name: name, code: code };\n    try { if (window.SidNative) window.SidNative.saveRegistration(name, code); } catch (e) {}\n    S.rev++;")
+    "    S.reg = { name: name, code: code };\n    try {\n      if (window.SidNative) {\n        window.SidNative.saveRegistration(name, code);\n        var j = window.SidNative.getRegistration();           // 유효기간·생년월일까지 들어간 저장본으로 바로 갱신\n        if (j) S.reg = JSON.parse(j);\n      }\n    } catch (e) {}\n    S.rev++;")
 sub("S.reg = null; S.rev++; patchAll(); toast('등록된 학생증을 삭제했어요');",
     "S.reg = null; S.photo = null; try { if (window.SidNative) window.SidNative.clearRegistration(); } catch (e) {} S.rev++; patchAll(); toast('등록된 학생증을 삭제했어요');", count=2)
 
@@ -56,6 +56,18 @@ sub("<div class=\"sid-dev-ic\">' + avatar +",
     "<div class=\"sid-dev-ic' + (S.photo ? ' has-photo' : '') + '\">' + (S.photo ? '<img class=\"sid-photo\" alt=\"프로필 사진\" src=\"' + S.photo + '\">' : avatar) +")
 sub("  function renderId() {\n    var tab = document.querySelector('vx-devices-tab');\n    if (!tab) return;",
     "  function renderId() {\n    var tab = document.querySelector('vx-devices-tab');\n    if (!tab) return;\n    if (S.reg && S.photo === undefined) { try { S.photo = window.SidNative ? (window.SidNative.getProfile() || null) : null; } catch (e) { S.photo = null; } }")
+# 학생증 탭의 ID 카드: 학교명도 데모 중엔 '데모 버전', 생년월일 줄 추가
+sub(
+    '<div>중동중학교</div><div>모바일 학생증</div><div class="sid-dev-lbl"></div>',
+    '<div>\' + (sidDemo() ? \'데모 버전\' : \'중동중학교\') + \'</div><div>모바일 학생증</div>'
+    '<div class="sid-dev-lbl"></div><div class="sid-dev-birth" style="font-size:11px;color:rgba(1,1,2,.45);margin-top:2px;"></div>',
+)
+sub(
+    "v.querySelector('.sid-dev-lbl').textContent = S.reg.name;",
+    "v.querySelector('.sid-dev-lbl').textContent = S.reg.name;\n"
+    "      v.querySelector('.sid-dev-birth').textContent = S.reg.birth ? ('생년월일: ' + S.reg.birth.replace(/-/g, '.') + '.') : '';",
+)
+
 # 사진을 누르면 확대 모달
 sub("      if (node.matches('.ux-app-page-information__license')) { act = 'lic'; break; }",
     "      if (node.matches('.ux-app-page-information__license')) { act = 'lic'; break; }\n      if (node.matches('#sid-id-view .sid-dev-ic.has-photo')) { act = 'photo'; break; }")

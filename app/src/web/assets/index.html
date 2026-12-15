@@ -1727,8 +1727,8 @@ vx-now-card .now-card-frame { margin-left: -8px !important; margin-right: -8px !
           b.appendChild(mkCard('라이선스 고지', items(notes, 'n')));
         }),
         SidPrivacyPage: make("개인정보처리방침", function (b) {
-          var intro = document.createElement('div'); intro.className = 'sid-card-label'; intro.style.cssText = 'font-weight:400;font-size:14px;line-height:20px;padding:0 18px;white-space:normal'; intro.textContent = "중동중학교 모바일 학생증(이하 '앱')은 학생증 정보를 기기 안에서만 다루고, 꼭 필요한 정보만 사용해요. 시행일: 2026년 11월 27일."; b.appendChild(intro);
-          var pv = [["1. 수집하고 이용하는 정보", "앱은 학생증을 등록할 때 아래 정보를 사용해요.\n· 이름, 학번(바코드 번호): 모바일 학생증 화면과 바코드를 보여 주기 위해 사용해요.\n· 학생증 앞면 사진: 학생증에 인쇄된 얼굴 사진을 찾아 본인 확인에 비교하는 용도로만 잠깐 사용해요.\n· 본인 확인용 얼굴 사진(전면 카메라): 학생증 속 얼굴과 같은 사람인지 확인하는 동안에만 사용해요.\n· 프로필 사진: 확인이 끝난 뒤 배경을 지우고 가볍게 보정해서 학생증 카드에 보여 주는 사진이에요."], ["2. 처리 방식", "카메라 영상과 사진은 모두 기기 안에서 인식하고 처리해요. 이름, 학번, 사진은 학교나 개발자의 서버, 그 밖의 외부로 보내지 않아요. 얼굴 비교에 쓰는 계산값은 비교하는 동안에만 기기 메모리에 두고 저장하지 않아요. 학생증 앞면 사진과 본인 확인용 얼굴 사진은 확인이 끝나면 바로 지워요."], ["3. 보관과 삭제", "이름, 학번, 프로필 사진은 앱 전용 저장소(다른 앱이 읽을 수 없는 기기 내부 공간)에만 저장돼요. 클라우드 백업에도 포함하지 않아요. 설정의 '등록된 학생증 삭제'를 누르면 이름, 학번, 프로필 사진이 즉시 지워지고, 앱을 삭제하면 남은 데이터도 모두 사라져요. 학생증을 다시 등록하면 이전 정보는 새 정보로 바뀌어요."], ["4. 제3자 제공과 위탁", "앱은 개인정보를 제3자에게 제공하거나 처리를 맡기지 않아요. 다만 급식과 시간표를 보여 주려고 나이스(교육정보 개방 포털)에 접속해요. 이때 보내는 것은 학교 이름과 학교 코드, 학년과 반 정보뿐이고, 이름·학번·사진 같은 개인정보는 보내지 않아요. 받아 온 급식·시간표는 기기에 임시로 저장해 두었다가 다시 요청하는 횟수를 줄여요. 글자·바코드·얼굴 인식에는 Google ML Kit의 기기 안 인식 기능을 쓰는데, 이때 사진이 외부로 전송되지 않아요. 다만 ML Kit 라이브러리가 인식 모델을 내려받거나 갱신하기 위해 Google Play 서비스와 통신할 수 있어요."], ["5. 앱 권한", "카메라: 학생증 스캔, 학생증 앞면 확인, 본인 얼굴 확인에만 사용해요. 권한을 허용하지 않으면 학생증 등록 기능을 쓸 수 없어요. 인터넷: 급식과 시간표를 불러오는 데만 사용해요. 앱은 연락처, 위치, 저장 공간, 마이크 같은 다른 권한을 요청하지 않아요."], ["6. 이용자의 권리", "학생과 보호자는 언제든지 앱에서 등록된 정보를 확인하고 삭제할 수 있어요. 정보 삭제는 위 3번처럼 앱 안에서 바로 할 수 있어요. 만 14세 미만 학생의 법정대리인 동의 등은 학교가 정한 절차와 개인정보 보호법 등 관련 법령을 따라요."], ["7. 안전하게 지키기 위한 조치", "저장된 정보는 앱 전용 저장소에 두어 다른 앱이 접근하지 못하게 하고, 외부로 보내는 통로를 만들지 않아요."], ["8. 문의와 변경", "개인정보와 관련한 문의는 중동중학교 행정실(개인정보 보호 담당)로 해 주세요. 이 방침이 바뀌면 앱 업데이트와 함께 이 화면에서 알려 드려요."]];
+          var intro = document.createElement('div'); intro.className = 'sid-card-label'; intro.style.cssText = 'font-weight:400;font-size:14px;line-height:20px;padding:0 18px;white-space:normal'; intro.textContent = "중동중학교 모바일 학생증(이하 '앱')은 학생증 정보를 기기 안에서만 다루고, 꼭 필요한 정보만 사용해요. 시행일: 2026년 12월 15일."; b.appendChild(intro);
+          var pv = [["1. 수집하고 이용하는 정보", "앱은 학생증을 등록할 때 아래 정보를 사용해요.\n· 이름, 학번(바코드 번호), 생년월일: 학생증 뒷면에서 읽어서 모바일 학생증 화면에 보여 주고 바코드를 만드는 데 사용해요.\n· 학생증 앞면 사진: 학생증에 인쇄된 얼굴 사진을 찾아 본인 확인에 비교하고, 그중 선명한 한 장을 얼굴 부분만 잘라 프로필 사진으로 사용해요.\n· 본인 확인용 얼굴 사진(전면 카메라): 학생증 속 얼굴과 같은 사람인지, 고개를 움직이고 눈을 깜빡이는 실제 사람인지 확인하는 동안에만 사용해요. 이 사진 자체는 등록되지 않아요.\n· 프로필 사진: 학생증 앞면 사진에서 얼굴 부분만 잘라 학생증 카드에 보여 주는 사진이에요. 배경을 지우거나 다른 보정을 하지 않고, 인쇄 화질을 보기 좋게 다듬는 정도만 해요."], ["2. 처리 방식", "카메라 영상과 사진은 모두 기기 안에서 인식하고 처리해요. 이름, 학번, 생년월일, 사진은 학교나 개발자의 서버, 그 밖의 외부로 보내지 않아요. 얼굴 비교에 쓰는 계산값은 비교하는 동안에만 기기 메모리에 두고 저장하지 않아요. 학생증 앞면 원본 사진과 본인 확인용 얼굴 사진은 확인이 끝나면 바로 지우고, 그중 잘라낸 프로필 사진만 남아요."], ["3. 보관과 삭제", "이름, 학번, 생년월일, 프로필 사진은 앱 전용 저장소(다른 앱이 읽을 수 없는 기기 내부 공간)에만 저장돼요. 클라우드 백업에도 포함하지 않아요. 설정의 '등록된 학생증 삭제'를 누르면 이름, 학번, 생년월일, 프로필 사진이 즉시 지워지고, 앱을 삭제하면 남은 데이터도 모두 사라져요. 학생증을 다시 등록하면 이전 정보는 새 정보로 바뀌어요."], ["4. 제3자 제공과 위탁", "앱은 개인정보를 제3자에게 제공하거나 처리를 맡기지 않아요. 다만 급식과 시간표를 보여 주려고 나이스(교육정보 개방 포털)에 접속해요. 이때 보내는 것은 학교 이름과 학교 코드, 학년과 반 정보뿐이고, 이름·학번·사진 같은 개인정보는 보내지 않아요. 받아 온 급식·시간표는 기기에 임시로 저장해 두었다가 다시 요청하는 횟수를 줄여요. 글자·바코드·얼굴 인식에는 Google ML Kit의 기기 안 인식 기능을 쓰는데, 이때 사진이 외부로 전송되지 않아요. 다만 ML Kit 라이브러리가 인식 모델을 내려받거나 갱신하기 위해 Google Play 서비스와 통신할 수 있어요."], ["5. 앱 권한", "카메라: 학생증 스캔, 학생증 앞면 확인, 본인 얼굴 확인에만 사용해요. 권한을 허용하지 않으면 학생증 등록 기능을 쓸 수 없어요. 인터넷: 급식과 시간표를 불러오는 데만 사용해요. 앱은 연락처, 위치, 저장 공간, 마이크 같은 다른 권한을 요청하지 않아요."], ["6. 이용자의 권리", "학생과 보호자는 언제든지 앱에서 등록된 정보를 확인하고 삭제할 수 있어요. 정보 삭제는 위 3번처럼 앱 안에서 바로 할 수 있어요. 만 14세 미만 학생의 법정대리인 동의 등은 학교가 정한 절차와 개인정보 보호법 등 관련 법령을 따라요."], ["7. 안전하게 지키기 위한 조치", "저장된 정보는 앱 전용 저장소에 두어 다른 앱이 접근하지 못하게 하고, 외부로 보내는 통로를 만들지 않아요."], ["8. 문의와 변경", "개인정보와 관련한 문의는 중동중학교 행정실(개인정보 보호 담당)로 해 주세요. 이 방침이 바뀌면 앱 업데이트와 함께 이 화면에서 알려 드려요."]];
           b.appendChild(mkCard(null, pv.map(function (x, i) { return { id: 'sid-p-' + i, title: x[0], desc: x[1] }; })));
         }),
         SidTimetablePage: make('시간표', function (b) { schoolPage(b, 'tt'); }),
@@ -2000,10 +2000,11 @@ vx-now-card .now-card-frame { margin-left: -8px !important; margin-right: -8px !
     if (!S.reg) {
       v.innerHTML = '<div class="sid-title">모바일 학생증</div><div class="sid-hc sid-hc-glass"><div class="sid-hc-title">학생증을 등록해 주세요</div><div class="sid-hc-desc">종이 학생증을 스캔하면 모바일 학생증이 만들어져요.</div>' + nudge + '</div>';
     } else {
-      v.innerHTML = '<div class="sid-title">모바일 학생증</div><div class="sid-hc sid-hc-dev"><div class="sid-dev-row"><div class="sid-dev-text"><div>중동중학교</div><div>모바일 학생증</div><div class="sid-dev-lbl"></div></div><div class="sid-dev-ic' + (S.photo ? ' has-photo' : '') + '">' + (S.photo ? '<img class="sid-photo" alt="프로필 사진" src="' + S.photo + '">' : avatar) +
+      v.innerHTML = '<div class="sid-title">모바일 학생증</div><div class="sid-hc sid-hc-dev"><div class="sid-dev-row"><div class="sid-dev-text"><div>' + (sidDemo() ? '데모 버전' : '중동중학교') + '</div><div>모바일 학생증</div><div class="sid-dev-lbl"></div><div class="sid-dev-birth" style="font-size:11px;color:rgba(1,1,2,.45);margin-top:2px;"></div></div><div class="sid-dev-ic' + (S.photo ? ' has-photo' : '') + '">' + (S.photo ? '<img class="sid-photo" alt="프로필 사진" src="' + S.photo + '">' : avatar) +
         '</div></div><div class="sid-dev-body"><div class="sid-num"></div><div class="sid-barcode"><svg id="sid-bc"></svg></div><div class="sid-clock" id="sid-clock"></div></div></div>' +
         '<div class="sid-relink-wrap">' + btnHtml('학생증 다시 등록하기', { act: 'scan' }) + '</div>';
       v.querySelector('.sid-dev-lbl').textContent = S.reg.name;
+      v.querySelector('.sid-dev-birth').textContent = S.reg.birth ? ('생년월일: ' + S.reg.birth.replace(/-/g, '.') + '.') : '';
       v.querySelector('.sid-num').textContent = S.reg.code;
       try { JsBarcode(v.querySelector('#sid-bc'), S.reg.code, { format: 'CODE128', height: 64, displayValue: false, margin: 0 }); } catch (e) { console.error('바코드 생성 실패', e); }
       tickClock();
@@ -2101,7 +2102,13 @@ vx-now-card .now-card-frame { margin-left: -8px !important; margin-right: -8px !
   /* ───── 등록 ───── */
   function register(name, code) {
     S.reg = { name: name, code: code };
-    try { if (window.SidNative) window.SidNative.saveRegistration(name, code); } catch (e) {}
+    try {
+      if (window.SidNative) {
+        window.SidNative.saveRegistration(name, code);
+        var j = window.SidNative.getRegistration();           // 유효기간·생년월일까지 들어간 저장본으로 바로 갱신
+        if (j) S.reg = JSON.parse(j);
+      }
+    } catch (e) {}
     S.rev++;
     patchAll();
     goTab('devices');

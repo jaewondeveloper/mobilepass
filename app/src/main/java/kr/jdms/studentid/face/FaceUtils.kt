@@ -18,10 +18,12 @@ import kotlin.math.roundToInt
 object FaceSession {
     @Volatile var cardEmbedding: FloatArray? = null
     @Volatile var pendingPortrait: ByteArray? = null
+    @Volatile var cardPhotoPng: ByteArray? = null      // 학생증 앞면 사진(잘라낸 것) — 셀피 확인이 끝나면 이게 등록 사진이 된다
 
     fun clear() {
         cardEmbedding = null
         pendingPortrait = null
+        cardPhotoPng = null
     }
 }
 

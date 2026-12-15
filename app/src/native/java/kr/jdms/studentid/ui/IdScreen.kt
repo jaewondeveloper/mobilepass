@@ -59,6 +59,7 @@ fun IdTab(state: AppState, onScan: () -> Unit, onPhoto: () -> Unit, sc: androidx
                     PT(if (state.demoMode) "데모 버전" else "중동중학교", 16f, 16f, 12, InkDark, 600, lh = 16)
                     PT("모바일 학생증", 16f, 32f, 12, InkDark, 600, lh = 16)
                     PT(state.name ?: "", 16f, 48f, 12, InkMuted, 600, lh = 16)
+                    PT(prettyBirth(state.birth), 16f, 64f, 11, InkMuted, 400, lh = 14)
                     AvatarBox(state, Modifier.align(Alignment.TopEnd).offset((-10).dp, 12.dp), onClick = onPhoto)       // 사진을 누르면 확대
                     PT(state.code ?: "", 196.5f, 86f, 16, InkDark, 600, a = A.C, align = TextAlign.Center, ls = 0.5f)
                     Box(Modifier.align(Alignment.TopCenter).offset(y = 120.dp).width(202.dp).height(64.dp).background(Color.White)) {
@@ -74,6 +75,12 @@ fun IdTab(state: AppState, onScan: () -> Unit, onPhoto: () -> Unit, sc: androidx
             }
         }
     }
+}
+
+/** 'yyyy-MM-dd' → '생년월일: 2012.02.27.' (없으면 빈 줄) */
+private fun prettyBirth(iso: String?): String {
+    val d = iso?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return ""
+    return "생년월일: %04d.%02d.%02d.".format(d.year, d.monthValue, d.dayOfMonth)
 }
 
 @Composable

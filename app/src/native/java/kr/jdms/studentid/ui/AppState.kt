@@ -33,6 +33,7 @@ class AppState(context: Context, private val store: CardStore) {
     var stripPreview by mutableStateOf<Pair<String, List<Pair<Int, String>>>?>(null)
     var name by mutableStateOf<String?>(null)
     var code by mutableStateOf<String?>(null)
+    var birth by mutableStateOf<String?>(null)     // 생년월일 'yyyy-MM-dd' (학생증 뒷면에서 읽음)
     var photo by mutableStateOf<ImageBitmap?>(null)
 
     val registered get() = name != null && code != null
@@ -59,6 +60,7 @@ class AppState(context: Context, private val store: CardStore) {
         val c = store.load()
         name = c?.first
         code = c?.second
+        birth = if (c != null) store.birth() else null
         photo = store.profileBytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
 

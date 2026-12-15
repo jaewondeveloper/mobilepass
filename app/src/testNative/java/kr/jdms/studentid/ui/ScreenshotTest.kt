@@ -39,7 +39,7 @@ class ScreenshotTest {
     private fun state(registered: Boolean): AppState {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val store = CardStore(app)
-        if (registered) store.save("홍길동", "S1234567") else store.clear()
+        if (registered) store.save("홍길동", "S1234567", expiry = "2028-02-28", birth = "2012-02-27") else store.clear()
         return AppState(app, store)
     }
 

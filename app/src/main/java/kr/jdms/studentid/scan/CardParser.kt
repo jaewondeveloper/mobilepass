@@ -25,6 +25,7 @@ data class ParsedText(
     val expiry: String? = null,          // 유효기간 끝 날짜 'yyyy-MM-dd'
     val hasAddress: Boolean = false,     // 학교 주소
     val hasTel: Boolean = false,         // 학교 전화번호
+    val birth: String? = null,           // 생년월일 'yyyy-MM-dd'
 )
 
 /**
@@ -99,11 +100,12 @@ object CardParser {
         return ParsedText(
             hasSchool, hasTitle, extractName(lines), extractOcrCode(all),
             hasPrincipal = hasPrincipal(all), expiry = extractExpiry(all),
-            hasAddress = hasAddress(all), hasTel = hasTel(all),
+            hasAddress = hasAddress(all), hasTel = hasTel(all), birth = extractBirth(all),
         )
     }
 
     private val RANGE_RE = Regex("(20\\d\\d)[.,·](\\d{1,2})[.,·](\\d{1,2})[.,·]?[~\\-–—∼〜](20\\d\\d)[.,·](\\d{1,2})[.,·](\\d{1,2})")
+    private val BIRTH_RE = Regex("생\\s*[년련]\\s*월\\s*일[:;.]?\\s*(20\\d\\d|19\\d\\d)[.,·](\\d{1,2})[.,·](\\d{1,2})")
 
     /** 뒷면 아래 '중동중학교장' (앞면의 '중동중학교'만으로는 통과하지 않도록 '장'까지 확인) */
     internal fun hasPrincipal(all: String): Boolean =
@@ -129,6 +131,16 @@ object CardParser {
             return "%04d-%02d-%02d".format(y2, m2, d2)
         }
         return null
+    }
+
+    /** '생년월일: 2012.02.27.' → 'yyyy-MM-dd'. 형식이 이상하면 null */
+    internal fun extractBirth(all: String): String? {
+        val m = BIRTH_RE.find(all) ?: return null
+        val y = m.groupValues[1].toInt()
+        val mo = m.groupValues[2].toInt()
+        val d = m.groupValues[3].toInt()
+        if (mo !in 1..12 || d !in 1..31) return null
+        return "%04d-%02d-%02d".format(y, mo, d)
     }
 
     /** 앞면: 사진 아래 큰 이름이 뒷면에서 읽은 이름과 같은지 (글자 사이 공백 무시) */

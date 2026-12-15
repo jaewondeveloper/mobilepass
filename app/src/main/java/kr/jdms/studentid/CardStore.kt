@@ -14,14 +14,17 @@ class CardStore(context: Context) {
     private val prefs = appContext.getSharedPreferences("student_card", Context.MODE_PRIVATE)
     private val profileFile get() = File(appContext.filesDir, "profile.png")
 
-    fun save(name: String, code: String, expiry: String? = ScanSession.expiry): Boolean {
+    fun save(name: String, code: String, expiry: String? = ScanSession.expiry, birth: String? = ScanSession.birth): Boolean {
         val c = CardParser.normalizeCode(code) ?: return false
         val n = name.trim()
         if (n.length !in 1..20) return false
-        prefs.edit().putString(KEY_NAME, n).putString(KEY_CODE, c).putString(KEY_EXPIRY, expiry ?: "").apply()
+        prefs.edit().putString(KEY_NAME, n).putString(KEY_CODE, c).putString(KEY_EXPIRY, expiry ?: "").putString(KEY_BIRTH, birth ?: "").apply()
         ScanSession.clear()
         return true
     }
+
+    /** 생년월일 'yyyy-MM-dd' (없으면 null — 예전에 등록된 학생증 등) */
+    fun birth(): String? = prefs.getString(KEY_BIRTH, null)?.takeIf { it.isNotEmpty() }
 
     fun clear() {
         prefs.edit().clear().apply()
@@ -74,12 +77,13 @@ class CardStore(context: Context) {
         purgeIfExpired()
         val n = prefs.getString(KEY_NAME, null) ?: return null
         val c = prefs.getString(KEY_CODE, null) ?: return null
-        return JSONObject().put("name", n).put("code", c).toString()
+        return JSONObject().put("name", n).put("code", c).put("birth", birth() ?: JSONObject.NULL).toString()
     }
 
     private companion object {
         const val KEY_NAME = "name"
         const val KEY_CODE = "code"
         const val KEY_EXPIRY = "expiry"
+        const val KEY_BIRTH = "birth"
     }
 }

@@ -105,6 +105,43 @@ class PortraitProcessor {
         }
     }
 
+    /**
+     * 학생증 앞면에 인쇄된 사진을 그대로 잘라 쓴다 (배경 제거·합성 없음 — 인쇄된 사진이라 자체 배경이 이미 있음).
+     * 각도만 바로잡고(눈 수평) 눈 간격 기준으로 머리~어깨가 3:4로 들어오게 자른 뒤, 인쇄 화질을 고려해 약하게 보정한다.
+     */
+    fun cropCard(frame: Bitmap, face: FaceInfo): ByteArray? {
+        var rotated: Bitmap? = null
+        try {
+            val mid = Pt((face.eyeL.x + face.eyeR.x) / 2f, (face.eyeL.y + face.eyeR.y) / 2f)
+            val roll = FaceMath.rollDegrees(face.eyeL, face.eyeR)
+            rotated = rotateAround(frame, -roll, mid)
+
+            val eyeDist = hypot((face.eyeR.x - face.eyeL.x).toDouble(), (face.eyeR.y - face.eyeL.y).toDouble()).toFloat()
+            var cw = eyeDist * 4.2f
+            var ch = cw * 4f / 3f
+            val fit = min(1f, min(rotated.width / cw, rotated.height / ch))
+            cw *= fit
+            ch *= fit
+            val left = (mid.x - cw / 2f).coerceIn(0f, rotated.width - cw)
+            val top = (mid.y - 0.40f * ch).coerceIn(0f, rotated.height - ch)
+
+            val crop = Bitmap.createBitmap(rotated, left.roundToInt(), top.roundToInt(), cw.roundToInt().coerceAtLeast(2), ch.roundToInt().coerceAtLeast(2))
+            val scaled = Bitmap.createScaledBitmap(crop, OUT_W, OUT_H, true)
+            if (crop !== rotated) crop.recycle()
+            val enhanced = enhanceCardFace(scaled)
+            scaled.recycle()
+            val bos = ByteArrayOutputStream()
+            enhanced.compress(Bitmap.CompressFormat.PNG, 100, bos)
+            enhanced.recycle()
+            return bos.toByteArray()
+        } catch (t: Throwable) {
+            Log.w(TAG, "cropCard", t)
+            return null
+        } finally {
+            if (rotated != null && rotated !== frame) rotated.recycle()
+        }
+    }
+
     fun close() = runCatching { segmenter.close() }
 
     private fun rotateAround(src: Bitmap, degrees: Float, c: Pt): Bitmap {

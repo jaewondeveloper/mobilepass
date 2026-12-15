@@ -209,6 +209,7 @@ class CardScanner(
                 } else {
                     ScanSession.name = result.name
                     ScanSession.expiry = result.expiry
+                    ScanSession.birth = result.birth
                     activity.runOnUiThread { if (!released) listener.onResult(result.name, result.code, jpeg) }
                 }
             } else {
@@ -250,7 +251,7 @@ class CardScanner(
         val parsed = CardParser.parse(lines)
         return Observation(
             barcode, parsed.ocrCode, parsed.name, parsed.hasSchool, parsed.hasTitle,
-            parsed.hasPrincipal, parsed.hasAddress, parsed.hasTel, parsed.expiry,
+            parsed.hasPrincipal, parsed.hasAddress, parsed.hasTel, parsed.expiry, parsed.birth,
         )
     }
 

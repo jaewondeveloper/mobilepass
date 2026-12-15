@@ -35,9 +35,11 @@ import kotlin.math.abs
 /**
  * 얼굴 두 단계를 맡는 스캐너 (화면 없음, 미리보기는 호출한 쪽의 PreviewView).
  *
- *  - CARD   : 후면 카메라로 학생증 앞면의 증명사진을 찾아 '정렬·보정'한 뒤 임베딩을 잠시 메모리에 보관
- *  - SELFIE : 전면 카메라로 본인 확인 — 정면·눈 뜸·선명한 프레임을 모으고, 눈 깜빡임(실물 확인)을 거쳐
- *             증명사진과 비교하고, 통과하면 프로필 사진(배경 제거/보정/각도 보정)을 만든다
+ *  - CARD   : 후면 카메라로 학생증 앞면의 증명사진을 찾아 '정렬·보정'한 뒤 임베딩을 잠시 메모리에 보관.
+ *             가장 선명한 한 장은 등록 사진(배경 제거 없이 3:4로 자르기만)으로도 남겨 둔다.
+ *  - SELFIE : 전면 카메라로 본인 확인 — 정면·눈 뜸·선명한 프레임을 모으고, 실물 확인(고개를 좌우로 움직였는지 +
+ *             눈 깜빡임, 둘 다 있어야 통과 — 사진 한 장을 들이대는 위조를 막음)을 거쳐 증명사진과 비교한다.
+ *             등록 사진은 학생증 앞면 사진을 잘라낸 것을 쓰고, 셀피는 본인 확인에만 쓴다.
  */
 class FaceScanner(
     private val activity: AppCompatActivity,
@@ -81,9 +83,14 @@ class FaceScanner(
 
     // CARD 상태
     private val cardSamples = ArrayList<CardSample>()
+    private var bestCardFrame: Bitmap? = null      // 등록 사진으로 쓸, 지금까지 가장 선명한 원본 한 장
+    private var bestCardFace: FaceInfo? = null
+    private var bestCardSharp: Double = -1.0
     // SELFIE 상태
     private val goods = ArrayList<GoodFrame>()
     private val blink = BlinkDetector()
+    private var yawMin = Float.POSITIVE_INFINITY    // 실물 확인: 고개를 좌우로 실제 움직였는지(사진/영상 도용 방지 보강)
+    private var yawMax = Float.NEGATIVE_INFINITY
 
     fun start(mode: Mode) {
         if (released) return
@@ -125,9 +132,15 @@ class FaceScanner(
     private fun resetState() {
         cardSamples.forEach { it.aligned.recycle() }
         cardSamples.clear()
+        bestCardFrame?.recycle()
+        bestCardFrame = null
+        bestCardFace = null
+        bestCardSharp = -1.0
         goods.forEach { it.frame.recycle() }
         goods.clear()
         blink.reset()
+        yawMin = Float.POSITIVE_INFINITY
+        yawMax = Float.NEGATIVE_INFINITY
         frontSchoolOk = false
         frontNameOk = false
         lastFrontCheckAt = 0L
@@ -233,6 +246,13 @@ class FaceScanner(
         val aligned = alignFace(frame, face)
         val sharp = sharpnessOf(frame, face.box)
         cardSamples.add(CardSample(aligned, sharp))
+        // 등록 사진은 이 원본(학생증에 인쇄된 사진)을 잘라서 쓴다 — 가장 선명한 한 장만 들고 있는다
+        if (sharp > bestCardSharp) {
+            bestCardFrame?.recycle()
+            bestCardFrame = frame.copy(Bitmap.Config.ARGB_8888, false)
+            bestCardFace = face
+            bestCardSharp = sharp
+        }
         emit(activity.getString(R.string.face_card_reading), true)
         if (cardSamples.size < CARD_SAMPLES) return
 
@@ -247,6 +267,11 @@ class FaceScanner(
         }
         cardSamples.forEach { it.aligned.recycle() }
         cardSamples.clear()
+        FaceSession.cardPhotoPng = bestCardFrame?.let { f -> bestCardFace?.let { portrait.cropCard(f, it) } }
+        bestCardFrame?.recycle()
+        bestCardFrame = null
+        bestCardFace = null
+        bestCardSharp = -1.0
         activity.runOnUiThread { if (!released) listener.onCardFace() }
     }
 
@@ -258,6 +283,11 @@ class FaceScanner(
         if (faces.size > 1) { emit(activity.getString(R.string.face_self_many), false); return }
         val face = faces[0].toInfo()
         val fw = frame.width.toFloat()
+
+        // 실물 확인(사진/영상 도용 방지): 고개를 좌우로 실제로 움직이는지 — 각도 쪽은 틀 안에 없어도(가운데/크기 검사 전에) 본다
+        yawMin = minOf(yawMin, face.yaw)
+        yawMax = maxOf(yawMax, face.yaw)
+        val turned = (yawMax - yawMin) >= YAW_SWING_DEG
 
         // 얼굴이 틀 안 가운데에 적당한 크기로
         if (face.box.width() < 0.30f * fw) { emit(activity.getString(R.string.face_self_closer), false); return }
@@ -277,10 +307,12 @@ class FaceScanner(
             keepGood(frame, face, sharp * frontal)
         }
 
-        if (goods.size >= GOOD_NEEDED && blink.blinked) {
+        if (goods.size >= GOOD_NEEDED && blink.blinked && turned) {
             phase = Phase.DONE
             emit(activity.getString(R.string.face_self_working), true)
             finishSelfie()
+        } else if (goods.size >= GOOD_NEEDED && !turned) {
+            emit(activity.getString(R.string.face_self_turn), true)
         } else if (goods.size >= GOOD_NEEDED) {
             emit(activity.getString(R.string.face_self_blink), true)
         } else {
@@ -323,13 +355,17 @@ class FaceScanner(
         }
         var png: ByteArray? = null
         if (matched != false) {
-            val top = best.first()
-            png = portrait.create(top.frame, top.face)
+            // 등록 사진은 학생증에 인쇄된 사진을 잘라 쓴다 (셀피는 본인 확인에만 쓰고, 혹시 못 만들었으면 셀피로 대신한다)
+            png = FaceSession.cardPhotoPng ?: run {
+                val top = best.first()
+                portrait.create(top.frame, top.face)
+            }
             FaceSession.pendingPortrait = png
         }
         goods.forEach { it.frame.recycle() }
         goods.clear()
         FaceSession.cardEmbedding = null          // 비교가 끝났으니 증명사진 특징값은 바로 지운다
+        FaceSession.cardPhotoPng = null            // pendingPortrait 로 옮겼으니 비운다
         val result = SelfieResult(matched, score, png)
         activity.runOnUiThread { if (!released) listener.onSelfie(result) }
     }
@@ -348,6 +384,7 @@ class FaceScanner(
         const val TAG = "FaceScanner"
         const val MIN_CARD_FACE_PX = 36        // 증명사진 속 얼굴이 이보다 작으면 더 가까이
         const val FRONT_CHECK_INTERVAL_MS = 450L   // 앞면 글자 확인(OCR)은 이 간격으로만 — 매 프레임 돌리면 무거워서 튕김
+        const val YAW_SWING_DEG = 16f              // 실물 확인: 이만큼 고개를 좌우로 움직여야(사진/영상 도용 방지 보강)
         const val FRONT_CHECK_MAX_SIDE = 960       // OCR 전 줄이는 크기(변 기준 px)
         const val CARD_SAMPLES = 6             // 앞면에서 모을 프레임 수
         const val CARD_USE = 4                 // 그중 선명한 몇 장만 사용
