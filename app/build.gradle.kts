@@ -93,7 +93,7 @@ dependencies {
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // 얼굴 비교(임베딩) 모델 실행용. 모델 파일은 assets/models/ 에 넣는다 (docs: README '얼굴 비교 모델')
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")   // 1.19.2는 네이티브 라이브러리가 16KB 페이지 크기 정렬이 안 되어 있어 올림
 
     implementation("com.google.android.gms:play-services-tasks:18.2.0")
 
