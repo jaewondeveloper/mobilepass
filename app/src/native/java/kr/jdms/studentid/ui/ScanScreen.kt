@@ -1,6 +1,8 @@
 package kr.jdms.studentid.ui
 
 import android.view.ViewGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,14 +73,27 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
         Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.TopCenter) {
             val shape: Shape = if (oval) OvalShape else androidx.compose.foundation.shape.RoundedCornerShape(19.dp)
             val borderColor = if (scan.detected) androidx.compose.ui.graphics.Color(0xFF0088FF) else c.textSub
+            // 학생증 앞면 단계: 안내선이 사진이 보이는 자리/크기에 맞춰 줄어들거나 움직인다(딱 맞추기 쉽게). 못 찾으면 틀 전체.
+            val box = scan.cardPhotoBox.takeIf { scan.step == Step.CARD_FACE }
+            val acx by animateFloatAsState(box?.cx ?: 0.5f, tween(120), label = "guideCx")
+            val acy by animateFloatAsState(box?.cy ?: 0.5f, tween(120), label = "guideCy")
+            val aw by animateFloatAsState(box?.w ?: 1f, tween(120), label = "guideW")
+            val ah by animateFloatAsState(box?.h ?: 1f, tween(120), label = "guideH")
             Box(
                 Modifier.size(w, h).drawBehind {
                     val stroke = 3.dp.toPx()
                     val inset = stroke / 2f
-                    val rect = Rect(inset, inset, size.width - inset, size.height - inset)
+                    val full = Rect(inset, inset, size.width - inset, size.height - inset)
+                    val rect = if (box != null) {
+                        val gw = (aw * size.width).coerceAtLeast(stroke * 4)
+                        val gh = (ah * size.height).coerceAtLeast(stroke * 4)
+                        val gx = acx * size.width
+                        val gy = acy * size.height
+                        Rect(gx - gw / 2f, gy - gh / 2f, gx + gw / 2f, gy + gh / 2f)
+                    } else full
                     val style = if (scan.detected) Stroke(stroke) else Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx())))
                     if (oval) drawOval(borderColor, rect.topLeft, rect.size, style = style)
-                    else drawRoundRect(borderColor, rect.topLeft, rect.size, CornerRadius(22.dp.toPx() - inset), style = style)
+                    else drawRoundRect(borderColor, rect.topLeft, rect.size, CornerRadius((if (box != null) 14.dp.toPx() else 22.dp.toPx()) - inset), style = style)
                 }.padding(3.dp),
             ) {
                 if (scan.previewVisible) {

@@ -40,6 +40,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewFeature
+import kr.jdms.studentid.face.CardPhotoBox
 import kr.jdms.studentid.face.FaceScanner
 import kr.jdms.studentid.face.FaceSession
 import kr.jdms.studentid.face.SFaceEmbedder
@@ -346,6 +347,11 @@ class MainActivity : AppCompatActivity() {
     private val faceListener = object : FaceScanner.Listener {
         override fun onState(hint: String, detected: Boolean) {
             js("window.__sidScanState && window.__sidScanState(${JSONObject.quote(hint)}, $detected)")
+        }
+
+        override fun onCardPhotoBox(box: CardPhotoBox?) {
+            if (box == null) { js("window.__sidCardBox && window.__sidCardBox(null)"); return }
+            js("window.__sidCardBox && window.__sidCardBox({cx:${box.cx},cy:${box.cy},w:${box.w},h:${box.h}})")
         }
 
         override fun onCardFace() {

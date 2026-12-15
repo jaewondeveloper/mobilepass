@@ -14,6 +14,29 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/**
+ * 학생증 앞면 단계에서 '사진'(증명사진) 이 지금 틀 안 어디에 얼마나 크게 보이는지(0..1, 분석 프레임 기준 — 화면에
+ * 보이는 미리보기와 같은 영역/방향이라 그대로 쓸 수 있다). 화면이 이 값으로 안내선을 사진 크기에 맞춰 그린다.
+ */
+data class CardPhotoBox(val cx: Float, val cy: Float, val w: Float, val h: Float)
+
+/** 학생증 속 증명사진의 세로/가로 비율 — 3:4 얼굴사진이 아니라 학생증 자체와 비슷하게 좁고 길다 (420:270, 스캔 틀과 같은 비율) */
+const val CARD_PHOTO_RATIO = 420f / 270f
+
+/** 감지된 얼굴 박스 → '증명사진 전체'(머리~어깨)로 추정한 영역. 화면 안내선이 이 크기에 맞춰진다. */
+fun photoBoxFrom(faceBox: Rect, frameW: Int, frameH: Int): CardPhotoBox {
+    val fw = frameW.toFloat()
+    val fh = frameH.toFloat()
+    var w = (faceBox.width() * 1.9f).coerceAtMost(fw)
+    var h = w * CARD_PHOTO_RATIO
+    if (h > fh) { h = fh; w = h / CARD_PHOTO_RATIO }
+    val cx = faceBox.exactCenterX()
+    val cy = faceBox.exactCenterY() + h * 0.08f    // 사진은 얼굴 중심보다 살짝 아래까지 어깨가 나온다
+    val left = (cx - w / 2f).coerceIn(0f, fw - w)
+    val top = (cy - h / 2f).coerceIn(0f, fh - h)
+    return CardPhotoBox((left + w / 2f) / fw, (top + h / 2f) / fh, w / fw, h / fh)
+}
+
 /** 두 단계(앞면 얼굴 → 셀피) 사이에서만 메모리에 잠시 들고 있는 값. 저장하지 않고, 끝나면 지운다. */
 object FaceSession {
     @Volatile var cardEmbedding: FloatArray? = null
@@ -143,9 +166,33 @@ fun meanLumaOf(frame: Bitmap, box: Rect): Float {
     return if (n == 0) 0f else (sum / n).toFloat()
 }
 
+/** 등록 사진(학생증 앞면을 자른 것)에 쓰는 보정: 대비/날카롭게 하지 않고 밝기만 본다.
+ *  평균 밝기가 target 보다 어두우면 전체적으로 끌어올리고(배수 상한 있음), 이미 밝으면 그대로 둔다. */
+fun brightenOnly(bmp: Bitmap, target: Float = 150f, maxGain: Float = 1.6f): Bitmap {
+    val w = bmp.width
+    val h = bmp.height
+    val px = IntArray(w * h)
+    bmp.getPixels(px, 0, w, 0, 0, w, h)
+    var sum = 0.0
+    for (p in px) sum += 0.299 * ((p shr 16) and 0xFF) + 0.587 * ((p shr 8) and 0xFF) + 0.114 * (p and 0xFF)
+    val mean = (sum / px.size).toFloat()
+    val gain = if (mean > 1f && mean < target) (target / mean).coerceAtMost(maxGain) else 1f
+    val out = IntArray(w * h)
+    for (i in px.indices) {
+        val p = px[i]
+        val r = (((p shr 16) and 0xFF) * gain).roundToInt().coerceIn(0, 255)
+        val g = (((p shr 8) and 0xFF) * gain).roundToInt().coerceIn(0, 255)
+        val b = ((p and 0xFF) * gain).roundToInt().coerceIn(0, 255)
+        out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+    val res = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    res.setPixels(out, 0, w, 0, 0, w, h)
+    return res
+}
+
 /**
  * 학생증 속 작은 증명사진(화질 낮음)용 보정: 인쇄 망점 제거(약한 블러) → 대비 늘리기 → 약한 샤픈.
- * 정렬된 112x112 얼굴에만 쓴다. 얼굴 '비교'용이며 화면에는 쓰지 않는다.
+ * 정렬된 112x112 얼굴에만 쓴다. 얼굴 '비교'용이며 화면에는 쓰지 않는다. (등록 사진에는 brightenOnly 를 쓴다)
  */
 fun enhanceCardFace(aligned: Bitmap): Bitmap {
     val w = aligned.width

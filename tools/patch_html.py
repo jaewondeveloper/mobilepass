@@ -464,9 +464,13 @@ SCAN_JS = r"""
     st.textContent =
       '.sid-scan{display:flex;flex-direction:column;align-items:center;gap:20px;padding:4px 16px 24px;box-sizing:border-box}' +
       '.sid-scan-hint{margin:0;min-height:42px;text-align:center;font-size:15px;line-height:1.4;color:var(--color-labels-secondary)}' +
-      '.sid-scan-frame{box-sizing:border-box;width:min(270px,72vw);height:min(420px,62vh);border-radius:22px;border:3px dashed var(--color-labels-secondary);transition:border-color .2s}' +
+      '.sid-scan-frame{position:relative;box-sizing:border-box;width:min(270px,72vw);height:min(420px,62vh);border-radius:22px;border:3px dashed var(--color-labels-secondary);transition:border-color .2s}' +
       '.sid-scan-frame.oval{width:min(260px,72vw);height:min(260px,72vw);border-radius:50%}' +      // 얼굴 확인: 정원 (가로=세로)
       '.sid-scan-frame.detected{border-style:solid;border-color:var(--color-accents-blue)}' +
+      '.sid-scan-frame.has-guide{border-color:transparent}' +    // 사진 크기 안내선이 보이는 동안은 바깥 틀 테두리를 숨긴다(이중 테두리 방지)
+      // 학생증 앞면 단계: 사진이 보이는 자리/크기에 맞춰 줄었다 늘었다 하는 안쪽 안내선
+      '.sid-scan-guide{display:none;position:absolute;box-sizing:border-box;border:3px solid var(--color-accents-blue);border-radius:14px;' +
+      'transition:left .12s,top .12s,width .12s,height .12s;pointer-events:none}' +
       '.sid-confirm{display:flex;flex-direction:column;align-items:center;gap:14px}' +
       '.sid-confirm-thumb{width:110px;height:165px;object-fit:cover;border-radius:14px;border:2px solid var(--color-list-item-divider)}' +
       '.sid-confirm-rows{align-self:stretch;text-align:start}' +
@@ -491,18 +495,32 @@ SCAN_JS = r"""
     var w = document.createElement('div'); w.className = 'sid-scan';
     var h = document.createElement('p'); h.className = 'sid-scan-hint';
     var f = document.createElement('div'); f.className = 'sid-scan-frame';
+    var g = document.createElement('div'); g.className = 'sid-scan-guide'; f.appendChild(g);    // 학생증 앞면: 사진 크기 안내선
     w.appendChild(h); w.appendChild(f); b.appendChild(w);
-    SCAN.hint = h; SCAN.frame = f; SCAN.seen = false; SCAN.born = performance.now();
+    SCAN.hint = h; SCAN.frame = f; SCAN.guide = g; SCAN.seen = false; SCAN.born = performance.now();
     SCAN.pending = null; SCAN.fails = 0;
     setStep('id');
     trackScanFrame();
   }
+  // 학생증 앞면 단계: 사진이 보이는 자리/크기(0~1, 안내선 비율)로 안내선을 맞춘다. null 이면 틀 전체를 보여 준다.
+  window.__sidCardBox = function (box) {
+    var g = SCAN.guide, f = SCAN.frame;
+    if (!g || !f || SCAN.step !== 'cardface') return;
+    if (!box) { g.style.display = 'none'; f.classList.remove('has-guide'); return; }
+    g.style.left = ((box.cx - box.w / 2) * 100) + '%';
+    g.style.top = ((box.cy - box.h / 2) * 100) + '%';
+    g.style.width = (box.w * 100) + '%';
+    g.style.height = (box.h * 100) + '%';
+    g.style.display = 'block';
+    f.classList.add('has-guide');
+  };
   // 단계 전환: 안내/제목/틀 모양을 바꾸고, 틀이 안정되면 해당 단계의 카메라를 다시 켠다
   function setStep(step) {
     SCAN.step = step;
     var d = STEP[step];
     if (SCAN.hint) SCAN.hint.textContent = d.hint;
-    if (SCAN.frame) { SCAN.frame.classList.toggle('oval', step === 'selfie'); SCAN.frame.classList.remove('detected'); }
+    if (SCAN.frame) { SCAN.frame.classList.toggle('oval', step === 'selfie'); SCAN.frame.classList.remove('detected'); SCAN.frame.classList.remove('has-guide'); }
+    if (SCAN.guide) SCAN.guide.style.display = 'none';
     try { if (SCAN.page && SCAN.page.setTitle) SCAN.page.setTitle(d.title); } catch (e) {}
     nat('cameraStop');
     SCAN.started = false; SCAN.key = '';

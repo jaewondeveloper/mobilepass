@@ -107,7 +107,7 @@ class PortraitProcessor {
 
     /**
      * 학생증 앞면에 인쇄된 사진을 그대로 잘라 쓴다 (배경 제거·합성 없음 — 인쇄된 사진이라 자체 배경이 이미 있음).
-     * 각도만 바로잡고(눈 수평) 눈 간격 기준으로 머리~어깨가 3:4로 들어오게 자른 뒤, 인쇄 화질을 고려해 약하게 보정한다.
+     * 각도만 바로잡고(눈 수평) 눈 간격 기준으로 머리~어깨가 학생증과 비슷한 비율(CARD_PHOTO_RATIO)로 들어오게 자른 뒤, 밝기만 본다.
      */
     fun cropCard(frame: Bitmap, face: FaceInfo): ByteArray? {
         var rotated: Bitmap? = null
@@ -118,7 +118,7 @@ class PortraitProcessor {
 
             val eyeDist = hypot((face.eyeR.x - face.eyeL.x).toDouble(), (face.eyeR.y - face.eyeL.y).toDouble()).toFloat()
             var cw = eyeDist * 4.2f
-            var ch = cw * 4f / 3f
+            var ch = cw * CARD_PHOTO_RATIO      // 학생증 속 사진은 3:4 얼굴사진이 아니라 학생증 자체와 비슷한 비율(좁고 길다)
             val fit = min(1f, min(rotated.width / cw, rotated.height / ch))
             cw *= fit
             ch *= fit
@@ -126,9 +126,12 @@ class PortraitProcessor {
             val top = (mid.y - 0.40f * ch).coerceIn(0f, rotated.height - ch)
 
             val crop = Bitmap.createBitmap(rotated, left.roundToInt(), top.roundToInt(), cw.roundToInt().coerceAtLeast(2), ch.roundToInt().coerceAtLeast(2))
-            val scaled = Bitmap.createScaledBitmap(crop, OUT_W, OUT_H, true)
+            // 셀피용(OUT_W/OUT_H)보다 더 크게 뽑는다 — 화질을 되도록 살린다(원본보다 더 늘리지는 않음)
+            val outW = min(CARD_OUT_W, crop.width)
+            val outH = (outW * CARD_PHOTO_RATIO).roundToInt()
+            val scaled = Bitmap.createScaledBitmap(crop, outW, outH, true)
             if (crop !== rotated) crop.recycle()
-            val enhanced = enhanceCardFace(scaled)
+            val enhanced = brightenOnly(scaled)      // 대비/샤픈 등 다른 보정 없이 밝기만
             scaled.recycle()
             val bos = ByteArrayOutputStream()
             enhanced.compress(Bitmap.CompressFormat.PNG, 100, bos)
@@ -235,5 +238,6 @@ class PortraitProcessor {
         const val TAG = "PortraitProcessor"
         const val OUT_W = 480
         const val OUT_H = 640
+        const val CARD_OUT_W = 900      // 등록 사진(학생증 앞면 자르기)은 셀피용보다 더 고화질로
     }
 }

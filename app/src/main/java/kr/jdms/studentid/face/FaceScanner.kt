@@ -36,7 +36,7 @@ import kotlin.math.abs
  * 얼굴 두 단계를 맡는 스캐너 (화면 없음, 미리보기는 호출한 쪽의 PreviewView).
  *
  *  - CARD   : 후면 카메라로 학생증 앞면의 증명사진을 찾아 '정렬·보정'한 뒤 임베딩을 잠시 메모리에 보관.
- *             가장 선명한 한 장은 등록 사진(배경 제거 없이 3:4로 자르기만)으로도 남겨 둔다.
+ *             가장 선명한 한 장은 등록 사진(배경 제거 없이 자르기만)으로도 남겨 둔다.
  *  - SELFIE : 전면 카메라로 본인 확인 — 정면·눈 뜸·선명한 프레임을 모으고, 실물 확인(고개를 좌우로 움직였는지 +
  *             눈 깜빡임, 둘 다 있어야 통과 — 사진 한 장을 들이대는 위조를 막음)을 거쳐 증명사진과 비교한다.
  *             등록 사진은 학생증 앞면 사진을 잘라낸 것을 쓰고, 셀피는 본인 확인에만 쓴다.
@@ -54,6 +54,8 @@ class FaceScanner(
 
     interface Listener {
         fun onState(hint: String, detected: Boolean)
+        /** 학생증 앞면 단계에서만: 사진이 지금 틀 안 어디에 얼마나 크게 보이는지 (없으면 null) */
+        fun onCardPhotoBox(box: CardPhotoBox?) {}
         fun onCardFace()
         fun onSelfie(result: SelfieResult)
         fun onError(message: String)
@@ -221,7 +223,14 @@ class FaceScanner(
     private fun analyzeCard(frame: Bitmap) {
         val faces = Tasks.await(cardDetector.process(InputImage.fromBitmap(frame, 0)))
         val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }?.toInfo()
-        if (face == null) { emit(activity.getString(R.string.face_card_none), false); return }
+        if (face == null) {
+            activity.runOnUiThread { if (!released) listener.onCardPhotoBox(null) }
+            emit(activity.getString(R.string.face_card_none), false)
+            return
+        }
+        // 안내선을 바로 사진 크기/위치에 맞춰 보여 준다 — 작게 보이면(멀리 있으면) 안내선도 작게 보여 가까이 대라는 걸 바로 알 수 있다
+        val photoBox = photoBoxFrom(face.box, frame.width, frame.height)
+        activity.runOnUiThread { if (!released) listener.onCardPhotoBox(photoBox) }
         if (face.box.width() < MIN_CARD_FACE_PX) { emit(activity.getString(R.string.face_card_small), false); return }
 
         // 앞면 확인: 아래쪽 '중동중학교' 와 사진 아래 이름(뒷면 이름과 같아야 함)
@@ -272,7 +281,7 @@ class FaceScanner(
         bestCardFrame = null
         bestCardFace = null
         bestCardSharp = -1.0
-        activity.runOnUiThread { if (!released) listener.onCardFace() }
+        activity.runOnUiThread { if (!released) { listener.onCardPhotoBox(null); listener.onCardFace() } }
     }
 
     // ───────────────────────── 셀피 본인 확인 ─────────────────────────

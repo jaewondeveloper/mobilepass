@@ -51,6 +51,8 @@ class ScanController(
     var step by mutableStateOf(Step.ID)
     var hint by mutableStateOf(HINT_ID)
     var detected by mutableStateOf(false)
+    /** 학생증 앞면 단계: 사진이 지금 틀 안 어디에 얼마나 크게 보이는지(없으면 null → 틀 전체를 보여 줌) */
+    var cardPhotoBox by mutableStateOf<kr.jdms.studentid.face.CardPhotoBox?>(null)
     var previewVisible by mutableStateOf(false)
     var dialog by mutableStateOf<DialogSpec?>(null)
     /** 값이 바뀌면 화면이 카메라를 (다시) 켠다 */
@@ -68,6 +70,7 @@ class ScanController(
 
     fun begin() {
         step = Step.ID; hint = HINT_ID; detected = false; previewVisible = false; dialog = null
+        cardPhotoBox = null
         pending = null; fails = 0; startTick++
     }
 
@@ -75,6 +78,7 @@ class ScanController(
         step = s
         hint = when (s) { Step.ID -> HINT_ID; Step.CARD_FACE -> HINT_CARD_FACE; Step.SELFIE -> HINT_SELFIE }
         detected = false
+        cardPhotoBox = null
         stopCamera()
         startTick++
     }
@@ -166,6 +170,8 @@ class ScanController(
 
     private val faceListener = object : FaceScanner.Listener {
         override fun onState(hint: String, detected: Boolean) { this@ScanController.hint = hint; this@ScanController.detected = detected }
+
+        override fun onCardPhotoBox(box: kr.jdms.studentid.face.CardPhotoBox?) { cardPhotoBox = box }
 
         override fun onCardFace() { faceScanner?.stop(); previewVisible = false; goToStep(Step.SELFIE) }
 
