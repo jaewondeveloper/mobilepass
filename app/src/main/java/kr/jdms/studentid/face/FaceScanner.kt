@@ -355,11 +355,9 @@ class FaceScanner(
         }
         var png: ByteArray? = null
         if (matched != false) {
-            // 등록 사진은 학생증에 인쇄된 사진을 잘라 쓴다 (셀피는 본인 확인에만 쓰고, 혹시 못 만들었으면 셀피로 대신한다)
-            png = FaceSession.cardPhotoPng ?: run {
-                val top = best.first()
-                portrait.create(top.frame, top.face)
-            }
+            // 등록 사진은 학생증에 인쇄된 사진을 잘라 쓴다 — 셀피는 본인 확인에만 쓰고 사진으로는 절대 쓰지 않는다.
+            // 자르기에 실패하면(드묾) 셀피로 대신하지 않고 null 로 둔다 → 호출한 쪽이 "다시 시도" 로 안내한다.
+            png = FaceSession.cardPhotoPng
             FaceSession.pendingPortrait = png
         }
         goods.forEach { it.frame.recycle() }
