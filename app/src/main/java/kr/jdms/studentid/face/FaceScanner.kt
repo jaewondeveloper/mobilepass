@@ -26,6 +26,7 @@ import kr.jdms.studentid.R
 import kr.jdms.studentid.scan.CardParser
 import kr.jdms.studentid.scan.OcrLine
 import kr.jdms.studentid.scan.ScanSession
+import kr.jdms.studentid.scan.downscaledTo
 import kr.jdms.studentid.scan.toUprightBitmap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -68,6 +69,7 @@ class FaceScanner(
     private val textRecognizer by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
     private var frontSchoolOk = false      // 앞면 아래쪽 '중동중학교'
     private var frontNameOk = false        // 사진 아래 이름 = 뒷면 이름
+    private var lastFrontCheckAt = 0L      // 매 프레임마다 OCR을 돌리면 무거워서(튕김 원인) 간격을 둔다
 
     @Volatile private var phase = Phase.IDLE
     private var mode = Mode.SELFIE
@@ -128,6 +130,7 @@ class FaceScanner(
         blink.reset()
         frontSchoolOk = false
         frontNameOk = false
+        lastFrontCheckAt = 0L
     }
 
     /** 메인 스레드에서만 호출 */
@@ -209,11 +212,17 @@ class FaceScanner(
         if (face.box.width() < MIN_CARD_FACE_PX) { emit(activity.getString(R.string.face_card_small), false); return }
 
         // 앞면 확인: 아래쪽 '중동중학교' 와 사진 아래 이름(뒷면 이름과 같아야 함)
-        if (!(frontSchoolOk && frontNameOk)) {
+        // 매 프레임마다 전체 OCR을 돌리면 너무 무거워 기기가 느려지다 튕기므로, 간격을 두고 작게 줄인 사진으로 돌린다
+        val now = SystemClock.elapsedRealtime()
+        if (!(frontSchoolOk && frontNameOk) && now - lastFrontCheckAt >= FRONT_CHECK_INTERVAL_MS) {
+            lastFrontCheckAt = now
+            var small: Bitmap? = null
             val lines = runCatching {
-                Tasks.await(textRecognizer.process(InputImage.fromBitmap(frame, 0))).textBlocks.flatMap { it.lines }
+                small = frame.downscaledTo(FRONT_CHECK_MAX_SIDE)
+                Tasks.await(textRecognizer.process(InputImage.fromBitmap(small!!, 0))).textBlocks.flatMap { it.lines }
                     .map { OcrLine(it.text) }
             }.getOrDefault(emptyList())
+            small?.let { if (it !== frame && !it.isRecycled) it.recycle() }
             if (CardParser.frontHasSchool(lines)) frontSchoolOk = true
             val expected = ScanSession.name
             if (expected != null && CardParser.frontNameMatches(lines, expected)) frontNameOk = true
@@ -338,6 +347,8 @@ class FaceScanner(
     private companion object {
         const val TAG = "FaceScanner"
         const val MIN_CARD_FACE_PX = 36        // 증명사진 속 얼굴이 이보다 작으면 더 가까이
+        const val FRONT_CHECK_INTERVAL_MS = 450L   // 앞면 글자 확인(OCR)은 이 간격으로만 — 매 프레임 돌리면 무거워서 튕김
+        const val FRONT_CHECK_MAX_SIDE = 960       // OCR 전 줄이는 크기(변 기준 px)
         const val CARD_SAMPLES = 6             // 앞면에서 모을 프레임 수
         const val CARD_USE = 4                 // 그중 선명한 몇 장만 사용
         const val GOOD_NEEDED = 3              // 셀피: 정면·눈 뜬 선명한 프레임 최소 수

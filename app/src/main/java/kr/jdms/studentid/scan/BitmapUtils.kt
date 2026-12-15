@@ -22,6 +22,14 @@ fun ImageProxy.toUprightBitmap(): Bitmap {
     return out
 }
 
+/** 가장 긴 변을 maxSide 이하로 줄인 비트맵 (이미 작으면 원본 그대로). 인식 전 다운스케일로 속도를 크게 아낀다. */
+fun Bitmap.downscaledTo(maxSide: Int): Bitmap {
+    val longest = max(width, height)
+    if (longest <= maxSide) return this
+    val s = maxSide.toFloat() / longest
+    return Bitmap.createScaledBitmap(this, (width * s).toInt().coerceAtLeast(1), (height * s).toInt().coerceAtLeast(1), true)
+}
+
 /** 밝기 평균(0~255). 너무 어둡거나 빛이 반사되는지 판단하는 데 쓴다. */
 fun Bitmap.meanLuma(samples: Int = 48): Float {
     val stepX = max(1, width / samples)

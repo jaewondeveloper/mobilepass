@@ -105,13 +105,19 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier
             .cssShadow(28.dp, 4.dp, 0.dp, if (c.dark) Color(0x1A000000) else Color(0x0A000000))
             .clip(RoundedCornerShape(28.dp)).backdropBlur(30.dp).background(c.tabBar),
     ) {
+        // 선택된 알약 배경을 따로, 다른 요소들보다 먼저 그린다. 탭 칸(86)이 간격(78)보다 넓어 옆 탭과 살짝 겹치는데,
+        // 이렇게 해야 옆(비활성) 탭을 누를 때 생기는 물결이 항상 이 배경 위에 보인다(먼저 그려진 것이 아래에 깔림).
+        val selIdx = items.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
+        Box(
+            Modifier.align(Alignment.TopStart).offset((4 + 78 * selIdx).dp, 4.dp).size(86.dp, 48.dp)
+                .clip(RoundedCornerShape(24.dp)).background(c.tabSelected),
+        )
         items.forEachIndexed { i, it ->
             val on = it.tab == selected
             val tint by animateColorAsState(if (on) c.text else c.tabLabel, tween(50, easing = LinearEasing), label = "tabTint")
             PressBox(
                 Modifier.align(Alignment.TopStart).offset((4 + 78 * i).dp, 4.dp).size(86.dp, 48.dp),
                 shape = RoundedCornerShape(24.dp), scale = 0.965f,
-                bg = if (on) c.tabSelected else Color.Unspecified,
                 onClick = { onSelect(it.tab) },
             ) {
                 Ico(if (on) it.on else it.off, 24.dp, tint = tint, modifier = Modifier.align(Alignment.TopCenter).offset(y = 5.dp))
