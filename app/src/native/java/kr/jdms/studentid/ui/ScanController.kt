@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,6 +60,8 @@ class ScanController(
     var startTick by mutableIntStateOf(0)
     /** 얼굴 확인이 통과된 순간부터 잠깐 true — 원이 파란색으로 차면서 체크 아이콘을 보여 주는 동안 */
     var selfieSuccess by mutableStateOf(false)
+    /** 셀피 단계: 지금 고개 좌우 각도(도). 돌리라는 안내일 때 어느 쪽 화살표를 보여줄지 정하는 데 쓴다 */
+    var faceYaw by mutableFloatStateOf(0f)
 
     /** 스캔 페이지를 닫는 동작 (액티비티가 지정) */
     var close: () -> Unit = {}
@@ -73,7 +76,7 @@ class ScanController(
 
     fun begin() {
         step = Step.ID; hint = HINT_ID; detected = false; previewVisible = false; dialog = null
-        cardPhotoBox = null; selfieSuccess = false; pendingSelfieResult = null
+        cardPhotoBox = null; selfieSuccess = false; pendingSelfieResult = null; faceYaw = 0f
         pending = null; fails = 0; startTick++
     }
 
@@ -82,7 +85,7 @@ class ScanController(
         hint = when (s) { Step.ID -> HINT_ID; Step.CARD_FACE -> HINT_CARD_FACE; Step.SELFIE -> HINT_SELFIE }
         detected = false
         cardPhotoBox = null
-        selfieSuccess = false; pendingSelfieResult = null
+        selfieSuccess = false; pendingSelfieResult = null; faceYaw = 0f
         stopCamera()
         startTick++
     }
@@ -176,6 +179,8 @@ class ScanController(
         override fun onState(hint: String, detected: Boolean) { this@ScanController.hint = hint; this@ScanController.detected = detected }
 
         override fun onCardPhotoBox(box: kr.jdms.studentid.face.CardPhotoBox?) { cardPhotoBox = box }
+
+        override fun onFaceYaw(yawDeg: Float) { faceYaw = yawDeg }
 
         override fun onCardFace() { faceScanner?.stop(); previewVisible = false; goToStep(Step.SELFIE) }
 

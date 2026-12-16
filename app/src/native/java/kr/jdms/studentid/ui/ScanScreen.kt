@@ -122,9 +122,15 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
                     )
                 }
                 if (oval) {
-                    // 얼굴을 돌리라고 안내하는 동안: 원 안에서 서로를 가리키는 파란 화살표를 잠깐씩 깜빡여 보여 준다
+                    // 얼굴을 돌리라고 안내하는 동안: 고개가 돌아간 방향으로 파란 화살표를 잠깐씩 깜빡여 보여 준다
+                    // (거의 정면일 때는 어느 쪽인지 아직 몰라 두 화살표가 서로를 가리키게 보여 준다)
                     val turnHint = stringResource(R.string.face_self_turn)
                     val showTurn = scan.hint == turnHint && !scan.selfieSuccess
+                    val turnMode = when {
+                        scan.faceYaw > TURN_FRONT_DEG -> TurnArrowMode.RIGHT
+                        scan.faceYaw < -TURN_FRONT_DEG -> TurnArrowMode.LEFT
+                        else -> TurnArrowMode.BOTH
+                    }
                     val pulse = rememberInfiniteTransition(label = "turnPulse")
                     val turnAlpha by pulse.animateFloat(
                         initialValue = 0.12f,
@@ -134,7 +140,7 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
                     )
                     val successFill by animateFloatAsState(if (scan.selfieSuccess) 1f else 0f, tween(260), label = "successFill")
                     Canvas(Modifier.fillMaxSize()) {
-                        if (showTurn) drawTurnArrows(turnAlpha)
+                        if (showTurn) drawTurnArrows(turnAlpha, turnMode)
                         if (successFill > 0f) drawSelfieSuccess(successFill)
                     }
                 }
@@ -144,9 +150,17 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
 }
 
 private const val SELFIE_SUCCESS_HOLD_MS = 700L
+/** 이 각도(도) 안쪽이면 거의 정면으로 보고, 아직 어느 쪽으로 돌릴지 모르니 화살표 2개를 다 보여 준다 */
+private const val TURN_FRONT_DEG = 6f
 
-/** 고개를 돌리라는 안내: 원 가운데를 향해 서로를 가리키는 파란 화살표 2개(특수기호/이미지 없이 직접 그림) */
-private fun DrawScope.drawTurnArrows(alpha: Float) {
+private enum class TurnArrowMode { BOTH, LEFT, RIGHT }
+
+/**
+ * 고개를 돌리라는 안내: 특수기호/이미지 없이 직접 그린 파란 화살표.
+ * 정면(BOTH)이면 원 가운데를 향해 서로를 가리키는 화살표 2개, 이미 한쪽으로 돌아갔으면(LEFT/RIGHT)
+ * 그 방향을 가리키는 화살표 1개만 보여 준다.
+ */
+private fun DrawScope.drawTurnArrows(alpha: Float, mode: TurnArrowMode) {
     val blue = Color(0xFF0088FF)
     val cy = size.height / 2f
     val cx = size.width / 2f
@@ -155,6 +169,7 @@ private fun DrawScope.drawTurnArrows(alpha: Float) {
     val headHalfWidth = size.minDimension * 0.07f
     val gap = size.minDimension * 0.055f
     val tailInset = size.minDimension * 0.18f
+    val singleReach = size.minDimension * 0.17f
 
     fun arrow(tailX: Float, headX: Float) {
         val dir = if (headX >= tailX) 1f else -1f
@@ -169,8 +184,14 @@ private fun DrawScope.drawTurnArrows(alpha: Float) {
         }
         drawPath(path, blue, alpha = alpha)
     }
-    arrow(tailInset, cx - gap)                 // 왼쪽: 오른쪽(가운데)을 가리킴
-    arrow(size.width - tailInset, cx + gap)    // 오른쪽: 왼쪽(가운데)을 가리킴
+    when (mode) {
+        TurnArrowMode.BOTH -> {
+            arrow(tailInset, cx - gap)                 // 왼쪽: 가운데(오른쪽)를 가리킴
+            arrow(size.width - tailInset, cx + gap)    // 오른쪽: 가운데(왼쪽)를 가리킴
+        }
+        TurnArrowMode.RIGHT -> arrow(cx - singleReach, cx + singleReach)   // 오른쪽을 가리키는 화살표 1개
+        TurnArrowMode.LEFT -> arrow(cx + singleReach, cx - singleReach)    // 왼쪽을 가리키는 화살표 1개
+    }
 }
 
 /** 본인 확인 완료: 원이 파란색으로 차면서 체크 아이콘(직접 그림)이 잠깐 뜬다 */

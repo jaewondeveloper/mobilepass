@@ -56,6 +56,8 @@ class FaceScanner(
         fun onState(hint: String, detected: Boolean)
         /** 학생증 앞면 단계에서만: 사진이 지금 틀 안 어디에 얼마나 크게 보이는지 (없으면 null) */
         fun onCardPhotoBox(box: CardPhotoBox?) {}
+        /** 셀피 단계에서만: 매 프레임의 고개 좌우 각도(도). 돌리라는 안내일 때 화면에 방향 화살표를 보여주는 데 쓴다 */
+        fun onFaceYaw(yawDeg: Float) {}
         fun onCardFace()
         fun onSelfie(result: SelfieResult)
         fun onError(message: String)
@@ -292,6 +294,7 @@ class FaceScanner(
         if (faces.size > 1) { emit(activity.getString(R.string.face_self_many), false); return }
         val face = faces[0].toInfo()
         val fw = frame.width.toFloat()
+        activity.runOnUiThread { if (!released) listener.onFaceYaw(face.yaw) }
 
         // 실물 확인(사진/영상 도용 방지): 고개를 좌우로 실제로 움직이는지 — 각도 쪽은 틀 안에 없어도(가운데/크기 검사 전에) 본다
         yawMin = minOf(yawMin, face.yaw)
