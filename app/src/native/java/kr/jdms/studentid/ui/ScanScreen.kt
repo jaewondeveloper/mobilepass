@@ -153,14 +153,14 @@ private const val SELFIE_SUCCESS_HOLD_MS = 700L
 /** 이 각도(도) 안쪽이면 거의 정면으로 보고, 아직 어느 쪽으로 돌릴지 모르니 화살표 2개를 다 보여 준다 */
 private const val TURN_FRONT_DEG = 6f
 
-private enum class TurnArrowMode { BOTH, LEFT, RIGHT }
+internal enum class TurnArrowMode { BOTH, LEFT, RIGHT }
 
 /**
  * 고개를 돌리라는 안내: 특수기호/이미지 없이 직접 그린 파란 화살표.
  * 정면(BOTH)이면 원 가운데를 향해 서로를 가리키는 화살표 2개, 이미 한쪽으로 돌아갔으면(LEFT/RIGHT)
  * 그 방향을 가리키는 화살표 1개만 보여 준다.
  */
-private fun DrawScope.drawTurnArrows(alpha: Float, mode: TurnArrowMode) {
+internal fun DrawScope.drawTurnArrows(alpha: Float, mode: TurnArrowMode) {
     val blue = Color(0xFF0088FF)
     val cy = size.height / 2f
     val cx = size.width / 2f
@@ -195,7 +195,7 @@ private fun DrawScope.drawTurnArrows(alpha: Float, mode: TurnArrowMode) {
 }
 
 /** 본인 확인 완료: 원이 파란색으로 차면서 체크 아이콘(직접 그림)이 잠깐 뜬다 */
-private fun DrawScope.drawSelfieSuccess(progress: Float) {
+internal fun DrawScope.drawSelfieSuccess(progress: Float) {
     val blue = Color(0xFF0088FF)
     drawOval(blue, alpha = (progress * 0.92f).coerceIn(0f, 1f))
     val checkAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)

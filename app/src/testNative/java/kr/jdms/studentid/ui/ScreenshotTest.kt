@@ -171,4 +171,33 @@ class ScreenshotTest {
     }
 
     @Test fun settings_dark() = shot("settings-dark", true) { it.open(Page.SETTINGS) }
+
+    // ───────────── 얼굴 확인: 돌리기 화살표 / 완료 체크 (카메라 없이, 원 틀만 흉내) ─────────────
+
+    @androidx.compose.runtime.Composable
+    private fun FaceOverlayPreview(mode: TurnArrowMode, turnAlpha: Float, successProgress: Float) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.size(260.dp).background(androidx.compose.ui.graphics.Color(0xFF111318), androidx.compose.foundation.shape.CircleShape),
+        ) {
+            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+                if (turnAlpha > 0f) drawTurnArrows(turnAlpha, mode)
+                if (successProgress > 0f) drawSelfieSuccess(successProgress)
+            }
+        }
+    }
+
+    private fun faceOverlayShot(name: String, mode: TurnArrowMode = TurnArrowMode.BOTH, turnAlpha: Float = 0f, successProgress: Float = 0f) {
+        rule.setContent {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                FaceOverlayPreview(mode, turnAlpha, successProgress)
+            }
+        }
+        rule.waitForIdle()
+        savePng(name)
+    }
+
+    @Test fun face_turn_both() = faceOverlayShot("face-turn-both", mode = TurnArrowMode.BOTH, turnAlpha = 1f)
+    @Test fun face_turn_left() = faceOverlayShot("face-turn-left", mode = TurnArrowMode.LEFT, turnAlpha = 1f)
+    @Test fun face_turn_right() = faceOverlayShot("face-turn-right", mode = TurnArrowMode.RIGHT, turnAlpha = 1f)
+    @Test fun face_success() = faceOverlayShot("face-success", successProgress = 1f)
 }
