@@ -19,13 +19,14 @@ data class ScanResult(val code: String, val name: String, val expiry: String = "
 /**
  * 최근 프레임들의 결과를 모아 값을 확정한다. (안드로이드 의존성 없음)
  *
- * - 학교명 + 바코드 + 이름이 **한 프레임에 모두** 읽히면 바로 확정 (빠른 경로, 보통 첫 몇 프레임)
- * - 그렇지 않아도 여러 프레임에 걸쳐 모이면 확정
+ * - 이름·유효기간·생년월일은 OCR 한 프레임 오독에 흔들리므로, 같은 값이 여러 프레임에 걸쳐
+ *   반복돼야(= [MIN_NAME_SCORE]/[MIN_EXPIRY_SCORE]/[MIN_BIRTH_SCORE]) 확정한다 — 너무 빨리 확정되는 것을 막는다
  * - 서로 다른 값이 비슷하게 섞이면(1등이 2등의 2배 미만) 보류하고 계속 스캔 → 오인식 방지
  * - 바코드는 형식 검증(영문 1 + 숫자 7)을 통과한 값만 쓰고, 최근 [window]개 프레임만 반영
  * - 이름이 없으면 확정하지 않는다 (직접 입력 같은 임의 UI를 두지 않음)
+ * - 앞면(이름)과 뒷면(유효기간·생년월일)을 천천히 오가도 증거가 사라지지 않도록 [window] 를 넉넉히 둔다
  */
-class ScanConsensus(private val window: Int = 6) {
+class ScanConsensus(private val window: Int = 16) {
     private val entries = ArrayDeque<Observation>()
 
     /** 학교명이 한 번이라도 읽혔는지 (리셋 전까지 유지) */
@@ -83,13 +84,13 @@ class ScanConsensus(private val window: Int = 6) {
     fun leadingExpiry(): String? {
         val m = HashMap<String, Int>()
         for (e in entries) e.expiry?.let { m.merge(it, 1, Int::plus) }
-        return leader(m, 1)
+        return leader(m, MIN_EXPIRY_SCORE)
     }
 
     fun leadingBirth(): String? {
         val m = HashMap<String, Int>()
         for (e in entries) e.birth?.let { m.merge(it, 1, Int::plus) }
-        return leader(m, 1)
+        return leader(m, MIN_BIRTH_SCORE)
     }
 
     /** 합의된 최종 결과. 아직이면 null. */
@@ -104,7 +105,9 @@ class ScanConsensus(private val window: Int = 6) {
     }
 
     companion object {
-        const val MIN_CODE_SCORE = 2   // 바코드 1프레임 (OCR 코드만이면 2프레임)
-        const val MIN_NAME_SCORE = 1
+        const val MIN_CODE_SCORE = 2   // 바코드 1프레임 (OCR 코드만이면 2프레임) — 바코드 디코딩은 오독 거의 없어 그대로 둔다
+        const val MIN_NAME_SCORE = 3   // 이름은 같은 글자가 3프레임은 반복돼야 확정 (한 프레임 오독 방지, 너무 빠른 확정 방지)
+        const val MIN_EXPIRY_SCORE = 2
+        const val MIN_BIRTH_SCORE = 2
     }
 }

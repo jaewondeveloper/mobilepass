@@ -57,11 +57,14 @@ class ScanController(
     var dialog by mutableStateOf<DialogSpec?>(null)
     /** 값이 바뀌면 화면이 카메라를 (다시) 켠다 */
     var startTick by mutableIntStateOf(0)
+    /** 얼굴 확인이 통과된 순간부터 잠깐 true — 원이 파란색으로 차면서 체크 아이콘을 보여 주는 동안 */
+    var selfieSuccess by mutableStateOf(false)
 
     /** 스캔 페이지를 닫는 동작 (액티비티가 지정) */
     var close: () -> Unit = {}
 
     private var pending: Pair<String, String>? = null
+    private var pendingSelfieResult: FaceScanner.SelfieResult? = null
     private var fails = 0
     private var scanner: CardScanner? = null
     private var faceScanner: FaceScanner? = null
@@ -70,7 +73,7 @@ class ScanController(
 
     fun begin() {
         step = Step.ID; hint = HINT_ID; detected = false; previewVisible = false; dialog = null
-        cardPhotoBox = null
+        cardPhotoBox = null; selfieSuccess = false; pendingSelfieResult = null
         pending = null; fails = 0; startTick++
     }
 
@@ -79,6 +82,7 @@ class ScanController(
         hint = when (s) { Step.ID -> HINT_ID; Step.CARD_FACE -> HINT_CARD_FACE; Step.SELFIE -> HINT_SELFIE }
         detected = false
         cardPhotoBox = null
+        selfieSuccess = false; pendingSelfieResult = null
         stopCamera()
         startTick++
     }
@@ -177,15 +181,24 @@ class ScanController(
 
         override fun onSelfie(result: FaceScanner.SelfieResult) {
             faceScanner?.stop()
-            previewVisible = false
             when {
-                result.matched == false -> showFail()
-                result.png == null -> { toast.show("프로필 사진을 만들지 못했어요. 다시 시도해 주세요"); startTick++ }
-                else -> showPortrait(result)
+                result.matched == false -> { previewVisible = false; showFail() }
+                result.png == null -> { previewVisible = false; toast.show("프로필 사진을 만들지 못했어요. 다시 시도해 주세요"); startTick++ }
+                // 성공: 원이 파란색으로 차면서 체크 아이콘이 잠깐 뜨는 동안은 미리보기를 그대로 두고 기다린다
+                else -> { pendingSelfieResult = result; selfieSuccess = true }
             }
         }
 
         override fun onError(message: String) { toast.show(message); close() }
+    }
+
+    /** 성공 표시(원이 파란색으로 차고 체크 아이콘이 뜨는 애니메이션)가 끝난 뒤 화면이 호출 */
+    fun confirmSelfieSuccess() {
+        selfieSuccess = false
+        previewVisible = false
+        val r = pendingSelfieResult ?: return
+        pendingSelfieResult = null
+        showPortrait(r)
     }
 
     private fun showFail() {

@@ -1,7 +1,12 @@
 package kr.jdms.studentid.ui
 
 import android.view.ViewGroup
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -21,15 +26,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -37,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
+import kr.jdms.studentid.R
 
 /** 정사각형 영역이면 정원이 된다 */
 private val OvalShape = object : Shape {
@@ -63,6 +75,10 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
         scan.startCamera()
     }
     DisposableEffect(Unit) { onDispose { scan.end() } }
+    // 본인 확인 성공: 원이 파란색으로 차고 체크 아이콘이 잠깐 뜬 뒤에 다음 화면으로 넘어간다
+    LaunchedEffect(scan.selfieSuccess) {
+        if (scan.selfieSuccess) { delay(SELFIE_SUCCESS_HOLD_MS); scan.confirmSelfieSuccess() }
+    }
 
     Column(Modifier.fillMaxSize()) {
         BackHeader(scan.title, onBack)
@@ -105,7 +121,73 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
                         onRelease = { (it.parent as? ViewGroup)?.removeView(it) },
                     )
                 }
+                if (oval) {
+                    // 얼굴을 돌리라고 안내하는 동안: 원 안에서 서로를 가리키는 파란 화살표를 잠깐씩 깜빡여 보여 준다
+                    val turnHint = stringResource(R.string.face_self_turn)
+                    val showTurn = scan.hint == turnHint && !scan.selfieSuccess
+                    val pulse = rememberInfiniteTransition(label = "turnPulse")
+                    val turnAlpha by pulse.animateFloat(
+                        initialValue = 0.12f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "turnAlpha",
+                    )
+                    val successFill by animateFloatAsState(if (scan.selfieSuccess) 1f else 0f, tween(260), label = "successFill")
+                    Canvas(Modifier.fillMaxSize()) {
+                        if (showTurn) drawTurnArrows(turnAlpha)
+                        if (successFill > 0f) drawSelfieSuccess(successFill)
+                    }
+                }
             }
         }
     }
+}
+
+private const val SELFIE_SUCCESS_HOLD_MS = 700L
+
+/** 고개를 돌리라는 안내: 원 가운데를 향해 서로를 가리키는 파란 화살표 2개(특수기호/이미지 없이 직접 그림) */
+private fun DrawScope.drawTurnArrows(alpha: Float) {
+    val blue = Color(0xFF0088FF)
+    val cy = size.height / 2f
+    val cx = size.width / 2f
+    val stroke = size.minDimension * 0.045f
+    val headLen = size.minDimension * 0.095f
+    val headHalfWidth = size.minDimension * 0.07f
+    val gap = size.minDimension * 0.055f
+    val tailInset = size.minDimension * 0.18f
+
+    fun arrow(tailX: Float, headX: Float) {
+        val dir = if (headX >= tailX) 1f else -1f
+        val shaftEnd = headX - dir * headLen
+        drawLine(blue, Offset(tailX, cy), Offset(shaftEnd, cy), strokeWidth = stroke, alpha = alpha, cap = StrokeCap.Round)
+        val tip = Offset(headX, cy)
+        val path = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(shaftEnd, cy - headHalfWidth)
+            lineTo(shaftEnd, cy + headHalfWidth)
+            close()
+        }
+        drawPath(path, blue, alpha = alpha)
+    }
+    arrow(tailInset, cx - gap)                 // 왼쪽: 오른쪽(가운데)을 가리킴
+    arrow(size.width - tailInset, cx + gap)    // 오른쪽: 왼쪽(가운데)을 가리킴
+}
+
+/** 본인 확인 완료: 원이 파란색으로 차면서 체크 아이콘(직접 그림)이 잠깐 뜬다 */
+private fun DrawScope.drawSelfieSuccess(progress: Float) {
+    val blue = Color(0xFF0088FF)
+    drawOval(blue, alpha = (progress * 0.92f).coerceIn(0f, 1f))
+    val checkAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    if (checkAlpha <= 0f) return
+    val w = size.width
+    val h = size.height
+    val path = Path().apply {
+        moveTo(w * 0.27f, h * 0.52f)
+        lineTo(w * 0.43f, h * 0.68f)
+        lineTo(w * 0.74f, h * 0.33f)
+    }
+    drawPath(
+        path, Color.White, alpha = checkAlpha,
+        style = Stroke(width = size.minDimension * 0.075f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
 }
