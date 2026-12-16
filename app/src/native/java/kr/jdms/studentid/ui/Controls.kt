@@ -32,7 +32,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.debounce
 import kr.jdms.studentid.R
 
 @Composable
@@ -97,38 +98,36 @@ fun PillButton(
 
 private const val FAST_SCROLL_DOWN_PX_PER_SEC = 2200f   // 이만큼 빠르게 '아래로' 스크롤하면 숨긴다
 private const val ANY_SCROLL_UP_PX_PER_SEC = 1f         // 이만큼만 '위로' 스크롤해도 바로 다시 보여준다
-private const val SCROLL_STOP_MS = 150f                 // 이만큼 멈춰 있으면 다시 보여준다
+private const val SCROLL_STOP_MS = 150L                 // 이만큼 멈춰 있으면 다시 보여준다
 
 /**
  * 스크롤을 일정 빠르기 이상으로 내리면 false(숨김), 스크롤이 멈추거나 조금이라도 위로 올리면 true(보임).
  * 탭바·상단 유리 버튼처럼 스크롤 중에 작아지며 사라졌다가 다시 나타나는 요소에 공통으로 쓴다.
+ *
+ * 매 프레임 돌리는 루프 대신 스크롤 값이 "실제로 바뀔 때"만 반응한다(snapshotFlow) — 스크롤이 멈춰 있으면
+ * 아무 것도 하지 않으므로, 애니메이션 프레임 클락을 계속 깨우지 않는다(테스트의 waitForIdle 이 멈추지 않음).
  */
 @Composable
 fun rememberScrollChromeVisible(value: () -> Int): State<Boolean> {
     val visible = remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         var prev = value()
-        var prevNs = 0L
-        var idleMs = 0f
-        while (true) {
-            withFrameNanos { now ->
-                if (prevNs != 0L) {
-                    val dtMs = (now - prevNs) / 1_000_000f
-                    val cur = value()
-                    val speed = if (dtMs > 0f) (cur - prev) / dtMs * 1000f else 0f   // px/초, +면 아래로
-                    when {
-                        speed > FAST_SCROLL_DOWN_PX_PER_SEC -> { visible.value = false; idleMs = 0f }
-                        speed < -ANY_SCROLL_UP_PX_PER_SEC -> { visible.value = true; idleMs = 0f }
-                        else -> {
-                            idleMs += dtMs
-                            if (idleMs > SCROLL_STOP_MS) visible.value = true
-                        }
-                    }
-                    prev = cur
-                }
-                prevNs = now
+        var prevAtNs = System.nanoTime()
+        snapshotFlow(value).collect { cur ->
+            val now = System.nanoTime()
+            val dtMs = (now - prevAtNs) / 1_000_000f
+            if (dtMs > 0f) {
+                val speed = (cur - prev) / dtMs * 1000f   // px/초, +면 아래로
+                if (speed > FAST_SCROLL_DOWN_PX_PER_SEC) visible.value = false
+                else if (speed < -ANY_SCROLL_UP_PX_PER_SEC) visible.value = true
             }
+            prev = cur
+            prevAtNs = now
         }
+    }
+    // 스크롤 값이 SCROLL_STOP_MS 동안 더 바뀌지 않으면(=멈추면) 다시 보여준다
+    LaunchedEffect(Unit) {
+        snapshotFlow(value).debounce(SCROLL_STOP_MS).collect { visible.value = true }
     }
     return visible
 }
