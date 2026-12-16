@@ -96,7 +96,7 @@ fun PillButton(
 
 // ───────────────────────── 스크롤하면 숨는 요소 (탭바 · 유리 버튼) ─────────────────────────
 
-private const val FAST_SCROLL_DOWN_PX_PER_SEC = 2200f   // 이만큼 빠르게 '아래로' 스크롤하면 숨긴다
+private const val FAST_SCROLL_DOWN_PX_PER_SEC = 4800f   // 이만큼 빠르게 '아래로' 스크롤해야 숨긴다 (그냥 스크롤로는 안 사라지게)
 private const val ANY_SCROLL_UP_PX_PER_SEC = 1f         // 이만큼만 '위로' 스크롤해도 바로 다시 보여준다
 private const val SCROLL_STOP_MS = 150L                 // 이만큼 멈춰 있으면 다시 보여준다
 
