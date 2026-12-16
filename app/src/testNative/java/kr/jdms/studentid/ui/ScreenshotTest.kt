@@ -12,8 +12,16 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import kr.jdms.studentid.CardStore
 import org.junit.Rule
@@ -174,12 +182,10 @@ class ScreenshotTest {
 
     // ───────────── 얼굴 확인: 돌리기 화살표 / 완료 체크 (카메라 없이, 원 틀만 흉내) ─────────────
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun FaceOverlayPreview(mode: TurnArrowMode, turnAlpha: Float, successProgress: Float) {
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.size(260.dp).background(androidx.compose.ui.graphics.Color(0xFF111318), androidx.compose.foundation.shape.CircleShape),
-        ) {
-            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+        Box(Modifier.size(260.dp).background(Color(0xFF111318), CircleShape)) {
+            Canvas(Modifier.fillMaxSize()) {
                 if (turnAlpha > 0f) drawTurnArrows(turnAlpha, mode)
                 if (successProgress > 0f) drawSelfieSuccess(successProgress)
             }
@@ -188,7 +194,7 @@ class ScreenshotTest {
 
     private fun faceOverlayShot(name: String, mode: TurnArrowMode = TurnArrowMode.BOTH, turnAlpha: Float = 0f, successProgress: Float = 0f) {
         rule.setContent {
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
                 FaceOverlayPreview(mode, turnAlpha, successProgress)
             }
         }
