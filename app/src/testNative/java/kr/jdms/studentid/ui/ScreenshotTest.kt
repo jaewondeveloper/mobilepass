@@ -237,4 +237,15 @@ class ScreenshotTest {
 
     @Test fun glass_button_dark() = glassButtonShot("glass-button-dark", true)
     @Test fun glass_button_light() = glassButtonShot("glass-button-light", false)
+
+    @Test fun school_menu_dark() {
+        val st = state(true)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppTheme(true) { AppSurface(st, ToastState(), null, 0.dp, 0.dp, openScan = {}, scanScreen = {}, backdropEnabled = false) } }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(70f, 34f)) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(500)
+        savePng("menu-open-dark-500")
+    }
 }

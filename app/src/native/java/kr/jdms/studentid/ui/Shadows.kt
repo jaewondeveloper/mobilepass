@@ -39,6 +39,31 @@ fun Modifier.cssShadow(radius: Dp, blur: Dp, dy: Dp, color: Color, dx: Dp = 0.dp
     }
 }
 
+/**
+ * CSS `box-shadow: dx dy blur color inset` 같은 '한쪽으로 쏠린' 안쪽 하이라이트/그림자.
+ * (dy 를 양수로 주면 빛이 위에서 비치는 것처럼 위쪽 안쪽 테두리에만 밝은 선이 생긴다 — 탭바/원형 버튼의
+ * 입체감 있는 가장자리가 이 방식. [cssInsetGlow] 처럼 테두리 전체에 고르게 퍼지는 번짐과는 다르다.)
+ */
+fun Modifier.cssInsetEdge(radius: Dp, blur: Dp, dy: Dp, color: Color, dx: Dp = 0.dp): Modifier = this.drawBehind {
+    val r = radius.toPx()
+    val b = blur.toPx()
+    val clip = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
+    val outer = Path().apply { addRect(Rect(-b * 3, -b * 3, size.width + b * 3, size.height + b * 3)) }
+    val shiftedHole = Path().apply {
+        addRoundRect(RoundRect(dx.toPx(), dy.toPx(), dx.toPx() + size.width, dy.toPx() + size.height, CornerRadius(r)))
+    }
+    val area = Path.combine(PathOperation.Difference, outer, shiftedHole)
+    clipPath(clip) {
+        drawIntoCanvas { canvas ->
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.color = color.toArgb()
+            val br = androidBlurRadius(b)
+            if (br > 0f) p.maskFilter = android.graphics.BlurMaskFilter(br, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            canvas.nativeCanvas.drawPath(area.asAndroidPath(), p)
+        }
+    }
+}
+
 /** CSS `box-shadow: 0 0 blur spread color inset` : 가장자리에서 안쪽으로 번지는 빛 (홈 유리 카드의 흰 번짐) */
 fun Modifier.cssInsetGlow(radius: Dp, blur: Dp, spread: Dp, color: Color): Modifier = this.drawBehind {
     val r = radius.toPx()
