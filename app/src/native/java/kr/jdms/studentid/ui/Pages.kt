@@ -40,7 +40,7 @@ internal fun PageFrame(title: String, onBack: () -> Unit, content: @Composable (
 }
 
 @Composable
-fun SettingsPage(state: AppState, onBack: () -> Unit, onReRegister: () -> Unit, onUnregister: () -> Unit, onExitDemo: () -> Unit = {}) {
+fun SettingsPage(state: AppState, onBack: () -> Unit, onReRegister: () -> Unit, onUnregister: () -> Unit, onInfo: () -> Unit, onExitDemo: () -> Unit = {}) {
     val view = androidx.compose.ui.platform.LocalView.current
     // 토글을 바꿀 때 진동 (삼성은 전용 스위치 진동, 그 외에는 확인/거절 진동)
     fun flip(key: String, old: Boolean) {
@@ -68,6 +68,10 @@ fun SettingsPage(state: AppState, onBack: () -> Unit, onReRegister: () -> Unit, 
                 ListRow("데모 종료", "데모 등록을 지우고 시작 화면으로 돌아가요", descAccent = false, onClick = onExitDemo)
             }
         }
+        Spacer(Modifier.height(20.dp))
+        ListCard {
+            ListRow("정보", onClick = onInfo)
+        }
     }
 }
 
@@ -91,7 +95,7 @@ fun InfoPage(onBack: () -> Unit, onLicenses: () -> Unit, onPrivacy: () -> Unit =
     Box(Modifier.fillMaxSize()) {
         // 머리글 아래 좌표계가 아니라 페이지 전체 좌표(원본과 같은 값)로 놓는다
         PT("학생증", 196.5f, 109f, 34, if (c.dark) c.textBody else Color(0xFF252525), 700, a = A.C)
-        PT("버전 1.0.0.0.23", 196.5f, 166.5f, 13, if (c.dark) c.textMuted else Color(0xFF909090), 400, a = A.C)
+        PT("버전 ${kr.jdms.studentid.BuildConfig.VERSION_NAME}", 196.5f, 166.5f, 13, if (c.dark) c.textMuted else Color(0xFF909090), 400, a = A.C)
         PT("최신버전입니다.", 196.5f, 184f, 13, c.textSub, 400, a = A.C)
         // 버튼 둘: 오픈소스 라이선스(아래에서 24), 그 위에 개인정보처리방침(12 간격)
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp + 52.dp + 22.dp + bottom).width(200.dp).height(52.dp)) {

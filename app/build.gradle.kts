@@ -31,6 +31,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true      // 정보 페이지에 실제 앱 버전(BuildConfig.VERSION_NAME)을 보여주기 위함
     }
 
     testOptions {

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import kr.jdms.studentid.R
 
 @Composable
-fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, onInfo: () -> Unit, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
+fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = LocalColors.current
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().scrollEdgeFade(sc, c.pageBg).verticalScroll(sc)) {
@@ -31,17 +31,6 @@ fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, onInfo: () -> Unit, sc
 
             ImageCard(68f, "학생증 (다시) 등록", "학생증을 스캔해서 등록해요.", R.drawable.img_menu_flag, onReRegister)
             ImageCard(204f, "유용한 정보", "학생증 사용법과 학교 생활 기능을 알아 보세요.", R.drawable.img_menu_ufo, onTips)
-
-            // 정보 행: (10,340) 373x52, 둥근 24. 행 물결(0.1) 위에 카드 전체 물결(0.06)이 한 겹 더 깔리고, 내용은 0.992 로 줄어든다.
-            PutFull(340f, 52f) {
-                PressBox(
-                    Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), innerScale = 0.992f, innerFill = true,
-                    rippleLight = 0.1f, rippleDark = 0.16f, extraLight = 0.06f, extraDark = 0.12f, bg = c.card, onClick = onInfo,
-                ) {
-                    Ico(R.drawable.ic_info, 28.dp, tint = c.text, modifier = Modifier.align(Alignment.TopStart).offset(18.dp, 12.dp))
-                    PT("정보", 62f, 15f, 17, c.text, 400, lh = 23)
-                }
-            }
         }
         }
     }

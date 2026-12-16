@@ -190,7 +190,7 @@ fun AppSurface(
                             when (state.tab) {
                                 Tab.HOME -> HomeTab(state, onScan = openScan, onOpenCard = { state.tab = Tab.CARD }, onSoon = { toast.show("준비 중이에요") }, onMeal = { openSchool(Page.MEAL) }, onTimetable = { openSchool(Page.TIMETABLE) }, sc = homeSc)
                                 Tab.CARD -> IdTab(state, onScan = openScan, onPhoto = { showPhoto = true }, sc = cardSc)
-                                Tab.MENU -> MenuTab(onReRegister = openScan, onTips = { state.open(Page.TIPS) }, onInfo = { state.open(Page.INFO) }, sc = menuSc)
+                                Tab.MENU -> MenuTab(onReRegister = openScan, onTips = { state.open(Page.TIPS) }, sc = menuSc)
                             }
                         }
                     }
@@ -212,7 +212,7 @@ fun AppSurface(
                     when (pg) {
                         Page.SETTINGS -> SettingsPage(state, { state.back() }, onReRegister = openScan, onUnregister = {
                             if (state.registered) { state.unregister(); toast.show("등록된 학생증을 삭제했어요") } else toast.show("등록된 학생증이 없어요")
-                        }, onExitDemo = {
+                        }, onInfo = { state.open(Page.INFO) }, onExitDemo = {
                             state.exitDemo()
                             state.closeAll()
                             toast.show("데모를 종료했어요")
