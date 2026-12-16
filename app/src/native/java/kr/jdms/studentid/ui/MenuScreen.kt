@@ -26,7 +26,7 @@ import kr.jdms.studentid.R
 fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, onInfo: () -> Unit, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = LocalColors.current
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc)) {
+        Box(Modifier.fillMaxSize().scrollEdgeFade(sc, c.pageBg).verticalScroll(sc)) {
         Box(Modifier.fillMaxWidth().height(660.dp)) {
 
             ImageCard(68f, "학생증 (다시) 등록", "학생증을 스캔해서 등록해요.", R.drawable.img_menu_flag, onReRegister)

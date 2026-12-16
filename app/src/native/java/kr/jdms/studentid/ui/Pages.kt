@@ -31,7 +31,7 @@ internal fun PageFrame(title: String, onBack: () -> Unit, content: @Composable (
     val btnVisible by rememberScrollChromeVisible { sc.value }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(c.pageBg)) {
-            Column(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc).padding(top = 68.dp, bottom = 24.dp)) { content() }
+            Column(Modifier.fillMaxSize().scrollEdgeFade(sc, c.pageBg).verticalScroll(sc).padding(top = 68.dp, bottom = 24.dp)) { content() }
         }
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides backdrop) {
             BackHeader(title, onBack, glass = sc.value > 0, buttonVisible = btnVisible)

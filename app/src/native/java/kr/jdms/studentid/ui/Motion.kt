@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
@@ -306,8 +307,14 @@ private val BottomFadeAlpha = floatArrayOf(1f, .992f, .976f, .945f, .91f, .863f,
 /**
  * 스크롤 상자(verticalScroll 보다 바깥에 붙인다)의 위/아래 가장자리를 원본처럼 서서히 흐리게 한다.
  * 마스크는 디더링을 끈 선형 그라데이션(DST_IN)으로 그려서 가로줄 무늬가 생기지 않게 한다.
+ *
+ * [bg] 를 주면(뒤가 단색 배경일 때만: 그라데이션 이미지 위에서는 쓰면 안 된다) 마스크를 적용한 '뒤'에
+ * DST_OVER 로 한 번 더 깔아 둔다: 이 요소는 Offscreen 레이어라 처음엔 완전히 투명하므로, 가장자리에서
+ * 알파가 줄어든 부분을 그냥 두면(바깥 배경이 그 위에 또렷이 비친다는 보장이 렌더링 경로에 따라 다를 수
+ * 있어) 테두리가 떠 보일 수 있다. 바로 이 레이어 안에서 불투명하게 확정해 두면 어떤 렌더링 경로로
+ * 합성되든 항상 배경색으로 또렷하게 보인다.
  */
-fun Modifier.scrollEdgeFade(sc: androidx.compose.foundation.ScrollState): Modifier = this
+fun Modifier.scrollEdgeFade(sc: androidx.compose.foundation.ScrollState, bg: Color? = null): Modifier = this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -336,5 +343,14 @@ fun Modifier.scrollEdgeFade(sc: androidx.compose.foundation.ScrollState): Modifi
         if (bottomOn) {
             val h = minOf(92.dp.toPx(), size.height)
             mask(size.height - h, size.height, FloatArray(BottomFadeStops.size) { BottomFadeStops[it] / 100f }, BottomFadeAlpha)
+        }
+        if (bg != null && (topOn || bottomOn)) {
+            drawIntoCanvas { canvas ->
+                val p = android.graphics.Paint().apply {
+                    color = bg.toArgb()
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OVER)
+                }
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, p)
+            }
         }
     }
