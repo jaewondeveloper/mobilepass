@@ -75,7 +75,7 @@ class ScanConsensusTest {
 
     @Test fun backSideFieldsNeedRepeatedReading() {
         val c = ScanConsensus()
-        repeat(3) { c.add(obs("S1234567", "홍길동", true)) }
+        repeat(3) { c.add(obs("S1234567", "홍길동", true, back = false)) }
         c.add(Observation(hasPrincipal = true, hasAddress = true, hasTel = true, expiry = "2028-02-28", birth = "2012-02-27"))
         assertNull(c.result())                  // 유효기간·생년월일도 한 프레임으로는 확정하지 않는다
         c.add(Observation(hasPrincipal = true, hasAddress = true, hasTel = true, expiry = "2028-02-28", birth = "2012-02-27"))
