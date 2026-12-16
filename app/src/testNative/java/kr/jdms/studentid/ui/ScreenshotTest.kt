@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import kr.jdms.studentid.CardStore
+import kr.jdms.studentid.R
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -217,4 +218,22 @@ class ScreenshotTest {
     @Test fun face_turn_left() = faceOverlayShot("face-turn-left", mode = TurnArrowMode.LEFT, turnAlpha = 1f)
     @Test fun face_turn_right() = faceOverlayShot("face-turn-right", mode = TurnArrowMode.RIGHT, turnAlpha = 1f)
     @Test fun face_success() = faceOverlayShot("face-success", successProgress = 1f)
+
+    // ───────────── 유리 버튼(뒤로가기) 다크/라이트 비교용 (스크롤 제스처 없이 glass=true 로 바로) ─────────────
+
+    private fun glassButtonShot(name: String, dark: Boolean) {
+        rule.setContent {
+            AppTheme(dark) {
+                val c = LocalColors.current
+                Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF010102) else Color(0xFFF1F1F3))) {
+                    ActionIcon(R.drawable.ic_back, Modifier.align(Alignment.TopStart).offset(24.dp, 24.dp), {}, glass = true)
+                }
+            }
+        }
+        rule.waitForIdle()
+        savePng(name)
+    }
+
+    @Test fun glass_button_dark() = glassButtonShot("glass-button-dark", true)
+    @Test fun glass_button_light() = glassButtonShot("glass-button-light", false)
 }
