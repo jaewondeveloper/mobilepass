@@ -107,9 +107,14 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
                         val gy = acy * size.height
                         Rect(gx - gw / 2f, gy - gh / 2f, gx + gw / 2f, gy + gh / 2f)
                     } else full
-                    val style = if (scan.detected) Stroke(stroke) else Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx())))
-                    if (oval) drawOval(borderColor, rect.topLeft, rect.size, style = style)
-                    else drawRoundRect(borderColor, rect.topLeft, rect.size, CornerRadius((if (box != null) 14.dp.toPx() else 22.dp.toPx()) - inset), style = style)
+                    if (oval) {
+                        val style = if (scan.detected) Stroke(stroke) else Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx())))
+                        drawOval(borderColor, rect.topLeft, rect.size, style = style)
+                    } else {
+                        // 학생증 모양: 점선 전체 테두리 대신 네 모서리(둥근 부분 + 거기 이어지는 선 일부)만 표시
+                        val cr = (if (box != null) 14.dp.toPx() else 22.dp.toPx()) - inset
+                        drawCardCornerFrame(borderColor, rect, cr, 26.dp.toPx(), stroke)
+                    }
                 }.padding(3.dp),
             ) {
                 if (scan.previewVisible) {
@@ -147,6 +152,39 @@ fun ScanScreen(scan: ScanController, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 학생증 스캔 안내선: 테두리 전체가 아니라 네 모서리만 — 둥근 모서리 부분과 거기서 양옆으로
+ * 이어지는 선을 일부만 그리고, 각 변의 가운데는 비워 둔다(카메라 조준선 느낌).
+ */
+internal fun DrawScope.drawCardCornerFrame(color: Color, rect: Rect, cornerRadius: Float, segLenWanted: Float, stroke: Float) {
+    val l = rect.left; val t = rect.top; val r = rect.right; val b = rect.bottom
+    val cr = cornerRadius.coerceAtMost(minOf(rect.width, rect.height) / 2f)
+    val seg = segLenWanted.coerceIn(0f, minOf(rect.width / 2f - cr, rect.height / 2f - cr).coerceAtLeast(0f))
+    val path = Path().apply {
+        // 왼쪽 위
+        moveTo(l, t + cr + seg)
+        lineTo(l, t + cr)
+        arcTo(Rect(l, t, l + 2 * cr, t + 2 * cr), 180f, 90f, false)
+        lineTo(l + cr + seg, t)
+        // 오른쪽 위
+        moveTo(r - cr - seg, t)
+        lineTo(r - cr, t)
+        arcTo(Rect(r - 2 * cr, t, r, t + 2 * cr), 270f, 90f, false)
+        lineTo(r, t + cr + seg)
+        // 오른쪽 아래
+        moveTo(r, b - cr - seg)
+        lineTo(r, b - cr)
+        arcTo(Rect(r - 2 * cr, b - 2 * cr, r, b), 0f, 90f, false)
+        lineTo(r - cr - seg, b)
+        // 왼쪽 아래
+        moveTo(l + cr + seg, b)
+        lineTo(l + cr, b)
+        arcTo(Rect(l, b - 2 * cr, l + 2 * cr, b), 90f, 90f, false)
+        lineTo(l, b - cr - seg)
+    }
+    drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round))
 }
 
 private const val SELFIE_SUCCESS_HOLD_MS = 700L

@@ -156,7 +156,7 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier
             .cssShadow(28.dp, 12.dp, 2.5.dp, if (c.dark) Color(0x24000000) else Color(0x1A000000))
             .cssShadow(28.dp, 4.dp, 0.dp, if (c.dark) Color(0x12000000) else Color(0x0A000000))
             .clip(RoundedCornerShape(28.dp)).backdropBlur(30.dp).background(c.tabBar)
-            .let { if (c.dark) it.cssInsetEdge(28.dp, 1.1.dp, 0.9.dp, Color(0x40FFFFFF)) else it },
+            .let { if (c.dark) it.cssInsetEdge(28.dp, 0.9.dp, 0.7.dp, Color(0x40FFFFFF)) else it },
     ) {
         // 선택된 알약 배경을 따로, 다른 요소들보다 먼저 그린다. 탭 칸(86)이 간격(78)보다 넓어 옆 탭과 살짝 겹치는데,
         // 이렇게 해야 옆(비활성) 탭을 누를 때 생기는 물결이 항상 이 배경 위에 보인다(먼저 그려진 것이 아래에 깔림).
@@ -195,7 +195,7 @@ fun GlassLayer(show: Boolean, radius: Dp, modifier: Modifier = Modifier) {
             .cssShadow(radius, 12.dp, 2.5.dp, if (c.dark) Color(0x24000000) else Color(0x1A000000))
             .cssShadow(radius, 4.dp, 0.dp, if (c.dark) Color(0x12000000) else Color(0x0A000000))
             .clip(RoundedCornerShape(radius)).backdropBlur(30.dp).background(c.tabBar)
-            .let { if (c.dark) it.cssInsetEdge(radius, 1.8.dp, 1.5.dp, Color(0x40FFFFFF)) else it },
+            .let { if (c.dark) it.cssInsetEdge(radius, 0.9.dp, 0.7.dp, Color(0x40FFFFFF)) else it },
     )
 }
 

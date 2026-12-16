@@ -238,6 +238,20 @@ class ScreenshotTest {
     @Test fun glass_button_dark() = glassButtonShot("glass-button-dark", true)
     @Test fun glass_button_light() = glassButtonShot("glass-button-light", false)
 
+    // ───────────── 학생증 스캔 안내선: 모서리만 표시 (확인용) ─────────────
+
+    @Test fun card_corner_frame() {
+        rule.setContent {
+            Box(Modifier.fillMaxSize().background(Color(0xFF101014)), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(270.dp, 420.dp)) {
+                    drawCardCornerFrame(Color(0xFF0088FF), androidx.compose.ui.geometry.Rect(1.5f, 1.5f, size.width - 1.5f, size.height - 1.5f), 22.dp.toPx(), 26.dp.toPx(), 3.dp.toPx())
+                }
+            }
+        }
+        rule.waitForIdle()
+        savePng("card-corner-frame")
+    }
+
     @Test fun school_menu_dark() {
         val st = state(true)
         rule.mainClock.autoAdvance = false

@@ -89,7 +89,7 @@ fun SchoolMenu(open: Boolean, top: androidx.compose.ui.unit.Dp, demoMode: Boolea
                 }
                 .cssShadow(26.dp, 20.dp, 8.dp, if (c.dark) Color(0x66000000) else Color(0x1A000000))
                 .clip(RoundedCornerShape(26.dp)).background(bg)
-                .let { if (c.dark) it.cssInsetEdge(26.dp, 1.1.dp, 0.9.dp, Color(0x40FFFFFF)) else it }
+                .let { if (c.dark) it.cssInsetEdge(26.dp, 0.9.dp, 0.7.dp, Color(0x40FFFFFF)) else it }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
         ) {
             // 현재 학교 (선택됨)
