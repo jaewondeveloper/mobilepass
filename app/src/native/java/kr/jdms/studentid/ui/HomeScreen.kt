@@ -49,13 +49,15 @@ import kr.jdms.studentid.R
  * 누르면 0.979 로 줄고 물결이 깔리며, 학교 선택 메뉴가 열린다.
  */
 @Composable
-fun BoxScope.SchoolTitle(onClick: () -> Unit, glass: Boolean = false, demoMode: Boolean = false) {
+fun BoxScope.SchoolTitle(onClick: () -> Unit, glass: Boolean = false, demoMode: Boolean = false, visible: Boolean = true) {
     val c = LocalColors.current
-    Box(Modifier.align(Alignment.TopStart).offset(12.dp, 10.dp).size(142.dp, 48.dp)) {
-        GlassLayer(glass, 24.dp, Modifier.fillMaxSize())
-        PressBox(Modifier.fillMaxSize(), shape = RoundedCornerShape(26.dp), scale = 0.979f, onClick = onClick) {
-            PT(if (demoMode) "데모 버전" else "중동중학교", 12f, 13f, 18, c.text, 700)
-            Ico(R.drawable.ic_dropdown, 24.dp, tint = c.text, modifier = Modifier.align(Alignment.TopStart).offset(108.dp, 12.dp))
+    ScrollHideChrome(visible, Modifier.align(Alignment.TopStart).offset(12.dp, 10.dp).size(142.dp, 48.dp)) {
+        Box(Modifier.fillMaxSize()) {
+            GlassLayer(glass, 24.dp, Modifier.fillMaxSize())
+            PressBox(Modifier.fillMaxSize(), shape = RoundedCornerShape(26.dp), scale = 0.979f, onClick = onClick) {
+                PT(if (demoMode) "데모 버전" else "중동중학교", 12f, 13f, 18, c.text, 700)
+                Ico(R.drawable.ic_dropdown, 24.dp, tint = c.text, modifier = Modifier.align(Alignment.TopStart).offset(108.dp, 12.dp))
+            }
         }
     }
 }
@@ -135,9 +137,12 @@ fun rememberTimetableStrip(state: AppState): Pair<String, List<Pair<Int, String>
 fun HomeTab(state: AppState, onScan: () -> Unit, onOpenCard: () -> Unit, onSoon: () -> Unit, onMeal: () -> Unit = onSoon, onTimetable: () -> Unit = onSoon, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = LocalColors.current
     val strip = rememberTimetableStrip(state)
+    // '지금' 카드(등록 완료 카드)와 그 아래 대시보드 카드 사이 간격이 멀어서 이만큼 좁힌다.
+    // 대시보드 카드부터 그 아래 전부(시간표 줄·학생증 줄)를 같은 만큼 위로 당기면 그 아래끼리의 간격은 그대로 유지된다.
+    val gapTrim = 28f
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc)) {
-            Box(Modifier.fillMaxWidth().height(if (strip != null) (481f + 33f + (strip.second.chunked(4).size) * 48f + 77f + 150f).dp else 660.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (strip != null) (481f - gapTrim + 33f + (strip.second.chunked(4).size) * 48f + 77f + 150f).dp else (660f - gapTrim).dp)) {
 
                 // '지금' 카드: (10,74) 373x147, 둥근 30
                 PutFull(74f, 147f, modifier = Modifier.glass(c)) {
@@ -153,10 +158,10 @@ fun HomeTab(state: AppState, onScan: () -> Unit, onOpenCard: () -> Unit, onSoon:
                         height = 38.dp, bg = c.btnBg, border = c.btnBorder, fontSize = 13, icon = R.drawable.ic_scan, scale = 0.975f,
                     )
                 }
-                PT("학교생활", 20f, 273f, 13, c.text, 600)
+                PT("학교생활", 20f, 273f - gapTrim, 13, c.text, 600)
 
                 // 대시보드 카드: (10,300) 373x171, 둥근 28. 어디를 눌러도 카드 전체가 0.992 로 줄어든다.
-                PutFull(300f, 171f, modifier = Modifier.pressScaleObserver(0.992f).clip(CardShape).background(c.card)) {
+                PutFull(300f - gapTrim, 171f, modifier = Modifier.pressScaleObserver(0.992f).clip(CardShape).background(c.card)) {
                     PT("대시보드", 16f, 9f, 13, c.textSub, 600)
                     Column(
                         Modifier.align(Alignment.TopStart).offset(y = 33.dp).fillMaxWidth().padding(horizontal = 8.dp),
@@ -183,7 +188,7 @@ fun HomeTab(state: AppState, onScan: () -> Unit, onOpenCard: () -> Unit, onSoon:
                 if (strip != null) {
                     val rows = strip.second.chunked(4)
                     val h = 33f + rows.size * 48f + (rows.size - 1) * 4f + 8f
-                    PutFull(481f, h, modifier = Modifier.clip(SmoothRoundedShape(28.dp)).background(c.card)) {
+                    PutFull(481f - gapTrim, h, modifier = Modifier.clip(SmoothRoundedShape(28.dp)).background(c.card)) {
                         PT(strip.first, 16f, 9f, 13, c.textSub, 600)
                         Column(
                             Modifier.align(Alignment.TopStart).offset(y = 33.dp).fillMaxWidth().padding(horizontal = 8.dp),
@@ -209,7 +214,7 @@ fun HomeTab(state: AppState, onScan: () -> Unit, onOpenCard: () -> Unit, onSoon:
                 }
 
                 // 학생증 한 줄: (10,481) 373x77, 둥근 28. 누르면 0.96 으로 줄고 글자 묶음은 0.979 더 줄어든다.
-                PutFull(if (strip != null) 481f + (33f + (strip.second.chunked(4).size) * 48f + (strip.second.chunked(4).size - 1) * 4f + 8f) + 10f else 481f, 77f) {
+                PutFull(if (strip != null) 481f - gapTrim + (33f + (strip.second.chunked(4).size) * 48f + (strip.second.chunked(4).size - 1) * 4f + 8f) + 10f else 481f - gapTrim, 77f) {
                     PressBox(Modifier.fillMaxSize(), shape = CardShape, scale = 0.96f, bg = c.card, onClick = onOpenCard) {
                         val ts by animateFloatAsState(if (LocalPressed.current) 0.979f else 1f, tween(Motion.RECOIL_MS, easing = Motion.Recoil), label = "cardText")
                         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = ts; scaleY = ts; transformOrigin = TransformOrigin(0.5f, 0.5f) }) {

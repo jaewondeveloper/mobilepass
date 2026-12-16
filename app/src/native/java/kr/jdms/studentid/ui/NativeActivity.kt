@@ -163,6 +163,9 @@ fun AppSurface(
     val homeSc = androidx.compose.foundation.rememberScrollState()
     val cardSc = androidx.compose.foundation.rememberScrollState()
     val menuSc = androidx.compose.foundation.rememberScrollState()
+    // 지금 탭의 스크롤을 기준으로: 빠르게 내리면 상단 버튼·탭바가 작아지며 사라지고, 멈추거나 올리면 다시 보인다
+    val activeTabSc = when (state.tab) { Tab.HOME -> homeSc; Tab.CARD -> cardSc; Tab.MENU -> menuSc }
+    val chromeVisible by rememberScrollChromeVisible { activeTabSc.value }
     LaunchedEffect(state.tab, state.page) { schoolMenu = false }
 
     // 뒤로가기: 페이지 → 한 단계 닫기, 다른 탭 → 홈, 홈 → 종료(기본 동작)
@@ -194,12 +197,14 @@ fun AppSurface(
                     // 머리글(스크롤 내용 위에 떠 있음)과 탭바
                     Box(Modifier.fillMaxSize().padding(top = top)) {
                         when (state.tab) {
-                            Tab.HOME -> Box(Modifier.fillMaxSize()) { SchoolTitle({ schoolMenu = true }, glass = homeSc.value > 0, demoMode = state.demoMode) }
-                            Tab.CARD -> Box(Modifier.fillMaxSize()) { SchoolTitle({ schoolMenu = true }, glass = cardSc.value > 0, demoMode = state.demoMode) }
+                            Tab.HOME -> Box(Modifier.fillMaxSize()) { SchoolTitle({ schoolMenu = true }, glass = homeSc.value > 0, demoMode = state.demoMode, visible = chromeVisible) }
+                            Tab.CARD -> Box(Modifier.fillMaxSize()) { SchoolTitle({ schoolMenu = true }, glass = cardSc.value > 0, demoMode = state.demoMode, visible = chromeVisible) }
                             Tab.MENU -> MenuHeader(menuSc) { state.open(Page.SETTINGS) }
                         }
                     }
-                    TabBar(state.tab, { state.tab = it }, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + bottom))
+                    ScrollHideChrome(chromeVisible, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + bottom)) {
+                        TabBar(state.tab, { state.tab = it })
+                    }
                 }
             },
             content = { pg ->

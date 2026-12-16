@@ -156,7 +156,8 @@ private const val TURN_FRONT_DEG = 6f
 internal enum class TurnArrowMode { BOTH, LEFT, RIGHT }
 
 /**
- * 고개를 돌리라는 안내: 특수기호/이미지 없이 직접 그린 파란 화살표.
+ * 고개를 돌리라는 안내: 특수기호/이미지 없이 직접 그린 파란 화살표. 화살촉은 세모(채운 도형)가 아니라
+ * 막대 3개(일자 축 + 꺾인 막대 2개)로 그린다.
  * 정면(BOTH)이면 원 가운데를 향해 서로를 가리키는 화살표 2개, 이미 한쪽으로 돌아갔으면(LEFT/RIGHT)
  * 그 방향을 가리키는 화살표 1개만 보여 준다.
  */
@@ -174,15 +175,12 @@ internal fun DrawScope.drawTurnArrows(alpha: Float, mode: TurnArrowMode) {
     fun arrow(tailX: Float, headX: Float) {
         val dir = if (headX >= tailX) 1f else -1f
         val shaftEnd = headX - dir * headLen
-        drawLine(blue, Offset(tailX, cy), Offset(shaftEnd, cy), strokeWidth = stroke, alpha = alpha, cap = StrokeCap.Round)
+        // 막대 1: 일자 축
+        drawLine(blue, Offset(tailX, cy), Offset(headX, cy), strokeWidth = stroke, alpha = alpha, cap = StrokeCap.Round)
         val tip = Offset(headX, cy)
-        val path = Path().apply {
-            moveTo(tip.x, tip.y)
-            lineTo(shaftEnd, cy - headHalfWidth)
-            lineTo(shaftEnd, cy + headHalfWidth)
-            close()
-        }
-        drawPath(path, blue, alpha = alpha)
+        // 막대 2, 3: 화살촉(세모 대신 꺾인 막대 2개)
+        drawLine(blue, tip, Offset(shaftEnd, cy - headHalfWidth), strokeWidth = stroke, alpha = alpha, cap = StrokeCap.Round)
+        drawLine(blue, tip, Offset(shaftEnd, cy + headHalfWidth), strokeWidth = stroke, alpha = alpha, cap = StrokeCap.Round)
     }
     when (mode) {
         TurnArrowMode.BOTH -> {

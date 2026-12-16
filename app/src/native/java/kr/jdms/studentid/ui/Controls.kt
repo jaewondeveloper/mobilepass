@@ -27,7 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +93,54 @@ fun PillButton(
     }
 }
 
+// ───────────────────────── 스크롤하면 숨는 요소 (탭바 · 유리 버튼) ─────────────────────────
+
+private const val FAST_SCROLL_DOWN_PX_PER_SEC = 2200f   // 이만큼 빠르게 '아래로' 스크롤하면 숨긴다
+private const val ANY_SCROLL_UP_PX_PER_SEC = 1f         // 이만큼만 '위로' 스크롤해도 바로 다시 보여준다
+private const val SCROLL_STOP_MS = 150f                 // 이만큼 멈춰 있으면 다시 보여준다
+
+/**
+ * 스크롤을 일정 빠르기 이상으로 내리면 false(숨김), 스크롤이 멈추거나 조금이라도 위로 올리면 true(보임).
+ * 탭바·상단 유리 버튼처럼 스크롤 중에 작아지며 사라졌다가 다시 나타나는 요소에 공통으로 쓴다.
+ */
+@Composable
+fun rememberScrollChromeVisible(value: () -> Int): State<Boolean> {
+    val visible = remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        var prev = value()
+        var prevNs = 0L
+        var idleMs = 0f
+        while (true) {
+            withFrameNanos { now ->
+                if (prevNs != 0L) {
+                    val dtMs = (now - prevNs) / 1_000_000f
+                    val cur = value()
+                    val speed = if (dtMs > 0f) (cur - prev) / dtMs * 1000f else 0f   // px/초, +면 아래로
+                    when {
+                        speed > FAST_SCROLL_DOWN_PX_PER_SEC -> { visible.value = false; idleMs = 0f }
+                        speed < -ANY_SCROLL_UP_PX_PER_SEC -> { visible.value = true; idleMs = 0f }
+                        else -> {
+                            idleMs += dtMs
+                            if (idleMs > SCROLL_STOP_MS) visible.value = true
+                        }
+                    }
+                    prev = cur
+                }
+                prevNs = now
+            }
+        }
+    }
+    return visible
+}
+
+/** [rememberScrollChromeVisible] 의 결과로 내용을 살짝 작아지며 사라지게/커지며 나타나게 감싼다 */
+@Composable
+fun ScrollHideChrome(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scale by animateFloatAsState(if (visible) 1f else 0.82f, tween(160, easing = LinearEasing), label = "chromeScale")
+    val a by animateFloatAsState(if (visible) 1f else 0f, tween(160, easing = LinearEasing), label = "chromeAlpha")
+    Box(modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = a }) { content() }
+}
+
 // ───────────────────────── 하단 탭바 (250x56, 알약 86x48 이 78 간격으로 겹침) ─────────────────────────
 
 @Composable
@@ -145,24 +198,29 @@ fun GlassLayer(show: Boolean, radius: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/** 상단 바의 아이콘 버튼: 48x48 원형 물결, 누르면 0.925 로 줄어듦 (원본 wx-action-bar-button). 스크롤되면 유리 배경이 생긴다. */
+/**
+ * 상단 바의 아이콘 버튼: 48x48 원형 물결, 누르면 0.925 로 줄어듦 (원본 wx-action-bar-button). 스크롤되면 유리 배경이 생긴다.
+ * [visible] 이 false 면(빠르게 스크롤하는 동안) 살짝 작아지며 사라진다.
+ */
 @Composable
-fun ActionIcon(@DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit, glass: Boolean = false) {
+fun ActionIcon(@DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit, glass: Boolean = false, visible: Boolean = true) {
     val c = LocalColors.current
-    Box(modifier.size(48.dp)) {
-        GlassLayer(glass, 24.dp, Modifier.fillMaxSize())
-        PressBox(Modifier.fillMaxSize(), shape = CircleShape, scale = 0.925f, contentAlignment = Alignment.Center, onClick = onClick) {
-            Ico(icon, 24.dp, tint = c.text)
+    ScrollHideChrome(visible, modifier) {
+        Box(Modifier.size(48.dp)) {
+            GlassLayer(glass, 24.dp, Modifier.fillMaxSize())
+            PressBox(Modifier.fillMaxSize(), shape = CircleShape, scale = 0.925f, contentAlignment = Alignment.Center, onClick = onClick) {
+                Ico(icon, 24.dp, tint = c.text)
+            }
         }
     }
 }
 
 /** 뒤로가기 머리글: 버튼은 (12,12), 제목은 x=60, 머리글 높이 68 */
 @Composable
-fun BackHeader(title: String, onBack: () -> Unit, glass: Boolean = false) {
+fun BackHeader(title: String, onBack: () -> Unit, glass: Boolean = false, buttonVisible: Boolean = true) {
     val c = LocalColors.current
     Box(Modifier.fillMaxWidth().height(68.dp)) {
-        ActionIcon(R.drawable.ic_back, Modifier.align(Alignment.TopStart).offset(12.dp, 12.dp), onBack, glass)
+        ActionIcon(R.drawable.ic_back, Modifier.align(Alignment.TopStart).offset(12.dp, 12.dp), onBack, glass, buttonVisible)
         // 스크롤되어 버튼에 유리 배경이 생기면 옆의 제목은 빠르게 사라진다 (원본과 같음)
         val titleAlpha by animateFloatAsState(if (glass) 0f else 1f, tween(145, easing = LinearEasing), label = "titleFade")
         PT(title, 60f, 23.5f, 20, c.text, 700, modifier = Modifier.graphicsLayer { alpha = titleAlpha })

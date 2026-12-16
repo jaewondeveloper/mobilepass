@@ -51,10 +51,11 @@ fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, onInfo: () -> Unit, sc
 @Composable
 fun MenuHeader(sc: androidx.compose.foundation.ScrollState, onSettings: () -> Unit) {
     val c = LocalColors.current
+    val btnVisible by rememberScrollChromeVisible { sc.value }
     Box(Modifier.fillMaxSize()) {
         val titleAlpha by androidx.compose.animation.core.animateFloatAsState(if (sc.value > 0) 0f else 1f, androidx.compose.animation.core.tween(145, easing = androidx.compose.animation.core.LinearEasing), label = "titleFade")
         PT("중동중학교", 24f, 20.5f, 26, c.text, 700, modifier = Modifier.graphicsLayer { alpha = titleAlpha })
-        ActionIcon(R.drawable.ic_settings, Modifier.align(Alignment.TopEnd).offset((-12).dp, 12.dp), onSettings, glass = sc.value > 0)
+        ActionIcon(R.drawable.ic_settings, Modifier.align(Alignment.TopEnd).offset((-12).dp, 12.dp), onSettings, glass = sc.value > 0, visible = btnVisible)
     }
 }
 

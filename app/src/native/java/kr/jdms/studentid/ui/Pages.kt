@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,12 +28,13 @@ internal fun PageFrame(title: String, onBack: () -> Unit, content: @Composable (
     val sc = rememberScrollState()
     val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val backdrop = remember(layer) { Backdrop(layer) }
+    val btnVisible by rememberScrollChromeVisible { sc.value }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(c.pageBg)) {
             Column(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc).padding(top = 68.dp, bottom = 24.dp)) { content() }
         }
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides backdrop) {
-            BackHeader(title, onBack, glass = sc.value > 0)
+            BackHeader(title, onBack, glass = sc.value > 0, buttonVisible = btnVisible)
         }
     }
 }
