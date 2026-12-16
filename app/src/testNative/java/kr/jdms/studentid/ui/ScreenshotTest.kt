@@ -157,6 +157,17 @@ class ScreenshotTest {
         savePng("licenses-scrolled")
     }
 
+    /** 다크모드에서도 뒤로가기 버튼 유리 배경이 과하지 않은지 확인용 */
+    @Test fun licenses_scrolled_dark() {
+        val st = state(true)
+        st.open(Page.LICENSES)
+        rule.setContent { AppTheme(true) { AppSurface(st, ToastState(), null, 0.dp, 0.dp, openScan = {}, scanScreen = {}, backdropEnabled = false) } }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { swipeUp(startY = 700f, endY = 200f) }
+        rule.waitForIdle()
+        savePng("licenses-scrolled-dark")
+    }
+
     @Test fun home_strip_light() = shot("home-strip-light", false) { it.tab = Tab.HOME; it.stripPreview = "내일 시간표" to listOf("국어", "수학", "영어", "과학", "사회", "체육", "음악").mapIndexed { i, n -> i + 1 to n } }
     @Test fun home_strip_dark() = shot("home-strip-dark", true) { it.tab = Tab.HOME; it.stripPreview = "오늘 시간표" to listOf("국어", "수학", "영어", "과학").mapIndexed { i, n -> i + 1 to n } }
 
