@@ -81,6 +81,28 @@ jobs:
           fi
           echo "모든 네이티브 라이브러리가 16KB 페이지 크기를 지원합니다."
 
+      - name: ONNX Runtime 클래스가 난독화로 사라지지 않았는지 확인 (얼굴 인식 튕김 재발 방지)
+        run: |
+          set -e
+          AAB=$(find app/build/outputs/bundle/nativeRelease -name '*.aab' | head -1)
+          D=$(mktemp -d)
+          unzip -q "$AAB" -d "$D"
+          missing=0
+          # JNI(C++)가 이름으로 직접 찾는 클래스들 — proguard-rules.pro 의 keep 이 빠지면 릴리스 빌드에서만
+          # (디버그는 R8을 안 쓰니 멀쩡해 보임) 이 이름들이 사라져 "얼굴 인식" 단계가 튕긴다.
+          for cls in "ai/onnxruntime/OrtEnvironment" "ai/onnxruntime/OrtSession" "ai/onnxruntime/OnnxTensor"; do
+            if strings "$D"/base/dex/classes*.dex 2>/dev/null | grep -qF "$cls"; then
+              echo "OK   유지됨: $cls"
+            else
+              echo "::error::사라짐(난독화로 이름이 바뀌었을 수 있음): $cls"
+              missing=1
+            fi
+          done
+          if [ "$missing" = "1" ]; then
+            echo "::error::ONNX Runtime 클래스 이름이 지켜지지 않았습니다 — app/proguard-rules.pro 의 'ai.onnxruntime.**' keep 규칙을 확인하세요."
+            exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: mobilepass-native-release-aab
