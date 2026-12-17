@@ -26,7 +26,8 @@ import kr.jdms.studentid.R
 fun MenuTab(onReRegister: () -> Unit, onTips: () -> Unit, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = LocalColors.current
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().scrollEdgeFade(sc, c.pageBg).verticalScroll(sc)) {
+        // 아래쪽 내용이 떠 있는 탭바에 가려 잘리지 않도록, 탭바 높이+여백+시스템 내비게이션 바 만큼 더 스크롤되게 한다
+        Box(Modifier.fillMaxSize().scrollEdgeFade(sc, c.pageBg).verticalScroll(sc).padding(bottom = LocalBottomInset.current + 72.dp)) {
         Box(Modifier.fillMaxWidth().height(660.dp)) {
 
             ImageCard(68f, "학생증 (다시) 등록", "학생증을 스캔해서 등록해요.", R.drawable.img_menu_flag, onReRegister)

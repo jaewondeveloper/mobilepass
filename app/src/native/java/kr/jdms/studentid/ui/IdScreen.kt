@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +38,8 @@ private val InkMuted = Color(0x73010102)
 fun IdTab(state: AppState, onScan: () -> Unit, onPhoto: () -> Unit, sc: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = LocalColors.current
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc)) {
+        // 아래쪽 내용이 떠 있는 탭바에 가려 잘리지 않도록, 탭바 높이+여백+시스템 내비게이션 바 만큼 더 스크롤되게 한다
+        Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc).padding(bottom = LocalBottomInset.current + 72.dp)) {
             Box(Modifier.fillMaxWidth().height(660.dp)) {
                 PT("모바일 학생증", 22f, 86f, 14, c.pageLabel, 500)
 

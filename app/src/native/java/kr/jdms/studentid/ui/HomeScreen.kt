@@ -142,7 +142,8 @@ fun HomeTab(state: AppState, onScan: () -> Unit, onOpenCard: () -> Unit, onSoon:
     // 대시보드 카드부터 그 아래 전부(시간표 줄·학생증 줄)를 같은 만큼 위로 당기면 그 아래끼리의 간격은 그대로 유지된다.
     val gapTrim = 28f
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc)) {
+        // 아래쪽 내용이 떠 있는 탭바에 가려 잘리지 않도록, 탭바 높이+여백+시스템 내비게이션 바 만큼 더 스크롤되게 한다
+        Box(Modifier.fillMaxSize().scrollEdgeFade(sc).verticalScroll(sc).padding(bottom = LocalBottomInset.current + 72.dp)) {
             Box(Modifier.fillMaxWidth().height(if (strip != null) (481f - gapTrim + 33f + (strip.second.chunked(4).size) * 48f + 77f + 150f).dp else (660f - gapTrim).dp)) {
 
                 // '지금' 카드: (10,74) 373x147, 둥근 30
