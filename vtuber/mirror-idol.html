@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#ff8fb8">
-<title>Mirror</title>
+<title>와 내가 여자라니!</title>
 <!--
-  Mirror — 카메라 앞의 나를 거울처럼 따라 하는 3D 캐릭터 (단일 HTML)
+  와 내가 여자라니! — 카메라 앞의 나를 거울처럼 따라 하는 3D 캐릭터 (단일 HTML)
 
   열기: 카메라 때문에 더블클릭은 안 되고, 아래 중 하나로 여세요.
     · 인터넷에 올린 https 주소
     · 이 파일이 있는 폴더에서  python3 -m http.server 8000  → 크롬에서 http://localhost:8000/mirror-idol.html
   라이브러리(three.js, three-vrm, MediaPipe)와 캐릭터는 인터넷에서 불러오고, 카메라 영상은 이 기기 안에서만 처리돼요.
   캐릭터: VRM1 Constraint Twist Sample © pixiv Inc. (VRM 라이선스 1.0, 출처 표기 불필요)
+  아이콘: Lucide (https://lucide.dev, ISC 라이선스)
   단축키: M 거울/따라하기 · C 정면 맞추기 · P 사진 · F 전체화면 · D 진단 표시
 -->
 <script type="importmap">
@@ -34,7 +35,7 @@
   #dock { position: fixed; right: 20px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 12px; z-index: 5; }
   .ib { position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     box-shadow: 0 6px 20px rgba(130,30,80,.16); transition: transform .15s, background .15s; }
-  .ib svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ib svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .ib:hover { background: rgba(255,255,255,.85); }
   .ib:active { transform: scale(.92); }
   .ib.off { opacity: .55; }
@@ -63,7 +64,7 @@
   /* 시작 화면 */
   #start { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center; background: rgba(255,143,184,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: opacity .5s; }
   #start.hidden { opacity: 0; pointer-events: none; }
-  #start h1 { margin: 0; font-size: clamp(48px, 9vw, 96px); font-weight: 800; letter-spacing: -.04em; color: #fff; }
+  #start h1 { margin: 0; font-size: clamp(34px, 7vw, 76px); line-height: 1.15; font-weight: 800; letter-spacing: -.04em; color: #fff; }
   #start p { margin: 10px 0 34px; font-size: clamp(15px, 2vw, 19px); color: rgba(255,255,255,.92); line-height: 1.6; }
   #go { min-width: 200px; height: 58px; padding: 0 34px; border-radius: 999px; background: #fff; color: #e0407e; font-size: 18px; font-weight: 700; box-shadow: 0 12px 34px rgba(130,30,80,.25); transition: transform .15s, opacity .2s; }
   #go:active { transform: scale(.96); } #go:disabled { opacity: .7; cursor: default; }
@@ -76,12 +77,12 @@
 <canvas id="c"></canvas>
 
 <div id="dock">
-  <button class="ib" id="bMirror" data-tip="거울 모드"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7z"/><path d="M16 7l5 5-5 5V7z"/></svg></button>
-  <button class="ib" id="bPip" data-tip="내 모습"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>
-  <button class="ib" id="bCal" data-tip="정면 맞추기"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></button>
-  <button class="ib hidden" id="bCam" data-tip="카메라 바꾸기"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.4-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.4 6.3L3 16"/><path d="M3 21v-5h5"/></svg></button>
-  <button class="ib" id="bShot" data-tip="사진"><svg viewBox="0 0 24 24"><path d="M4 8h3l1.8-2.6h6.4L17 8h3v11H4z"/><circle cx="12" cy="13.3" r="3.4"/></svg></button>
-  <button class="ib" id="bFull" data-tip="전체화면"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="ib" id="bMirror" data-tip="거울 모드"><svg viewBox="0 0 24 24"><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="M4 12H2"/><path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z"/><path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z"/></svg></button>
+  <button class="ib" id="bPip" data-tip="내 모습"><svg viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
+  <button class="ib" id="bCal" data-tip="정면 맞추기"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg></button>
+  <button class="ib hidden" id="bCam" data-tip="카메라 바꾸기"><svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg></button>
+  <button class="ib" id="bShot" data-tip="사진"><svg viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
+  <button class="ib" id="bFull" data-tip="전체화면"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
 </div>
 
 <div id="pip" class="mir hide"><video id="cam" playsinline muted autoplay></video><canvas id="skel"></canvas><div id="dots"><i></i><i></i><i></i></div></div>
@@ -93,7 +94,7 @@
 
 <div id="start">
   <div>
-    <h1>Mirror</h1>
+    <h1>와 내가 여자라니!</h1>
     <p>카메라 앞에 서면 캐릭터가 똑같이 움직여요.<br>몸 · 팔 · 다리 · 손가락 · 표정까지.</p>
     <button id="go" disabled>불러오는 중…</button>
     <div id="msg"></div>
@@ -602,7 +603,7 @@ $('bCam').onclick = async () => {
 $('bShot').onclick = async () => {
   for (const n of ['3', '2', '1']) { $('count').textContent = n; await new Promise((r) => setTimeout(r, 800)); }
   $('count').textContent = ''; $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
-  shotCb = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mirror-${Date.now()}.png`; document.body.append(a); a.click(); a.remove(); toast('사진을 저장했어요'); };
+  shotCb = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `photo-${Date.now()}.png`; document.body.append(a); a.click(); a.remove(); toast('사진을 저장했어요'); };
 };
 addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); if (k === 'm') $('bMirror').click(); else if (k === 'c') $('bCal').click(); else if (k === 'p') $('bShot').click(); else if (k === 'f') $('bFull').click(); else if (k === 'd') $('dbg').classList.toggle('on'); });
 
