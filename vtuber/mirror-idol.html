@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>✨ 미러 아이돌 스테이지 — 거울처럼 따라 하는 3D 캐릭터</title>
+<!--
+  단일 HTML 파일입니다. 더블클릭하면 안 되고(카메라 때문), 아래 중 하나로 여세요.
+   1) 인터넷에 올린 https 주소  2) 이 폴더에서:  python3 -m http.server 8000  →  크롬에서 http://localhost:8000/mirror-idol.html
+  라이브러리(three.js, three-vrm, MediaPipe)와 캐릭터(VRM)는 인터넷(CDN/GitHub)에서 불러옵니다.
+  카메라 영상은 이 기기 안에서만 처리돼요(서버로 보내지 않음).
+-->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.6.1/lib/three-vrm.module.min.js"
+} }
+</script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #140a2e; color: #fff; font-family: "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; user-select: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  button, select { font: inherit; color: #fff; border: 0; cursor: pointer; }
+  .bar { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; z-index: 5; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  .logo { font-weight: 900; font-size: 20px; padding: 8px 14px; border-radius: 14px; background: linear-gradient(135deg,#ff4fa3,#8f6bff); box-shadow: 0 4px 18px rgba(255,79,163,.45); }
+  .btn, select.btn { padding: 10px 14px; border-radius: 12px; background: rgba(28,14,62,.72); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.22); font-size: 15px; min-height: 42px; }
+  .btn:active { transform: scale(.96); }
+  .btn.on { background: rgba(255,79,163,.75); }
+  select.btn option { color: #000; }
+  .sp { flex: 1; }
+  #pip { position: fixed; left: 12px; bottom: 12px; width: min(26vw, 260px); aspect-ratio: 4/3; border-radius: 14px; overflow: hidden; border: 2px solid rgba(255,255,255,.3); background: #000; z-index: 4; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #pip video, #pip canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #pip.mir video, #pip.mir canvas { transform: scaleX(-1); }
+  #pip.hide { display: none; }
+  #chips { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 4px; z-index: 2; }
+  #chips span { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(0,0,0,.55); }
+  #chips span.ok { background: #1fb865; }
+  #status { position: fixed; right: 12px; bottom: 12px; z-index: 4; font-size: 12px; opacity: .75; text-align: right; line-height: 1.5; text-shadow: 0 1px 3px #000; max-width: 46vw; }
+  #cheer { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); z-index: 6; font-size: clamp(20px,3vw,40px); font-weight: 900; text-shadow: 0 3px 16px #ff4fa3, 0 0 6px #000; pointer-events: none; opacity: 0; transition: opacity .3s; white-space: nowrap; }
+  #cheer.on { opacity: 1; }
+  .fl { position: fixed; z-index: 6; pointer-events: none; animation: rise 2.2s ease-out forwards; }
+  @keyframes rise { 0% { opacity: 0; transform: translate(0,20px) scale(.4); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx),var(--dy)) scale(1.3) rotate(var(--r)); } }
+  .ov { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: radial-gradient(circle at 30% 20%, rgba(95,45,170,.82), rgba(20,10,46,.92) 60%); }
+  .ov.hidden { display: none; }
+  .card { text-align: center; padding: 34px 44px; border-radius: 28px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); max-width: min(680px, 92vw); }
+  .card h1 { margin: 0 0 6px; font-size: clamp(30px,6vw,56px); background: linear-gradient(90deg,#ffd36b,#ff4fa3,#8f6bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { line-height: 1.6; margin: 8px 0 18px; opacity: .92; }
+  .go { display: block; width: 100%; padding: 18px; border-radius: 18px; font-size: 22px; font-weight: 900; background: linear-gradient(135deg,#ff4fa3,#8f6bff); box-shadow: 0 8px 28px rgba(143,107,255,.5); }
+  .go.alt { margin-top: 10px; font-size: 16px; font-weight: 700; background: rgba(255,255,255,.14); box-shadow: none; padding: 13px; }
+  .msg { margin-top: 12px; min-height: 22px; color: #ffd36b; font-weight: 700; line-height: 1.5; }
+  .bar2 { width: 100%; height: 8px; border-radius: 99px; background: rgba(255,255,255,.2); overflow: hidden; margin-top: 14px; }
+  .bar2 i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#ff4fa3,#ffd36b); transition: width .2s; }
+  #credit { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); font-size: 11px; opacity: .55; z-index: 3; pointer-events: none; white-space: nowrap; }
+  #drop { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: rgba(255,79,163,.35); font-size: 34px; font-weight: 900; }
+  #drop.on { display: grid; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="bar">
+  <div class="logo">✨ MIRROR IDOL</div>
+  <select id="selModel" class="btn" title="캐릭터"></select>
+  <button id="btnFile" class="btn">📂 내 VRM 불러오기</button>
+  <button id="btnMirror" class="btn on">🪞 거울 모드</button>
+  <button id="btnPip" class="btn on">🧍 내 모습</button>
+  <button id="btnCal" class="btn">🙂 정면 맞추기</button>
+  <select id="selCam" class="btn" title="카메라"><option value="">카메라 자동</option></select>
+  <div class="sp"></div>
+  <button id="btnShot" class="btn">📸 사진</button>
+  <button id="btnFull" class="btn">⛶</button>
+</div>
+<input id="file" type="file" accept=".vrm" hidden>
+
+<div id="pip" class="mir"><video id="cam" playsinline muted autoplay></video><canvas id="skel"></canvas><div id="chips"><span data-k="pose">몸</span><span data-k="hands">손</span><span data-k="face">얼굴</span></div></div>
+<div id="status"></div>
+<div id="cheer"></div>
+<div id="credit"></div>
+<div id="drop">📂 여기에 .vrm 파일을 놓으세요</div>
+
+<div id="start" class="ov">
+  <div class="card">
+    <h1>MIRROR IDOL</h1>
+    <p>카메라 앞에 서면 <b>3D 아이돌 캐릭터</b>가 거울처럼 따라 해요.<br>몸 · 팔 · 다리 · 발 · 손가락 · 표정까지!</p>
+    <p style="font-size:14px;opacity:.75">① 카메라 허용 ② 1.5~2m 뒤로 ③ 손 흔들기 · 브이 · 하트 ✌️🫰<br>영상은 이 기기 안에서만 처리돼요.</p>
+    <button id="btnStart" class="go">▶ 무대 입장</button>
+    <button id="btnNoCam" class="go alt">카메라 없이 캐릭터만 보기</button>
+    <div id="startMsg" class="msg"></div>
+    <div class="bar2" id="barWrap" style="display:none"><i id="bar"></i></div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { FilesetResolver, PoseLandmarker, HandLandmarker, FaceLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const damp = (c, t, k, dt) => c + (t - c) * (1 - Math.exp(-k * dt));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+// ───────────────────────── 설정 ─────────────────────────
+const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
+const MP_MODELS = 'https://storage.googleapis.com/mediapipe-models';
+const MODELS = [
+  { id: 'pixiv', name: '💖 아이돌 걸 (pixiv 샘플)', credit: 'VRM1 Constraint Twist Sample © pixiv Inc. (VRM 라이선스 1.0)',
+    urls: ['https://cdn.jsdelivr.net/gh/pixiv/three-vrm@dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm', 'https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm'] },
+  { id: 'seed', name: '🌸 Seed-san (VirtualCast)', credit: 'Seed-san © VirtualCast, Inc. (VRM 라이선스 1.0)',
+    urls: ['https://cdn.jsdelivr.net/gh/vrm-c/vrm-specification@master/samples/Seed-san/vrm/Seed-san.vrm', 'https://raw.githubusercontent.com/vrm-c/vrm-specification/master/samples/Seed-san/vrm/Seed-san.vrm'] },
+];
+const S = { mirror: true, pip: true, mode: 'idle' /* idle | camera */, rig: null, vrm: null, upperOnly: 0, camFocus: 0 };
+
+// ───────────────────────── 3D 무대 ─────────────────────────
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6a4a9e, 0.7));
+const key = new THREE.DirectionalLight(0xffffff, Math.PI * 0.72); key.position.set(1.2, 2.5, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0xff7ad9, 1.4); rim.position.set(-2, 1.5, -2); scene.add(rim);
+
+(function stage() {
+  const bg = document.createElement('canvas'); bg.width = 16; bg.height = 256; const g = bg.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0d0626'); gr.addColorStop(0.55, '#3a1670'); gr.addColorStop(1, '#c23a93'); g.fillStyle = gr; g.fillRect(0, 0, 16, 256);
+  const t = new THREE.CanvasTexture(bg); t.colorSpace = THREE.SRGBColorSpace; scene.background = t;
+  // 바닥 무대
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), new THREE.MeshBasicMaterial({ color: 0x2a0f55, transparent: true, opacity: 0.85 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.001; scene.add(floor);
+  for (const [r, c] of [[1.55, 0xff4fa3], [1.25, 0x7ad7ff]]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.03, 96), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; scene.add(ring);
+  }
+  // 조명 빔
+  const bc = document.createElement('canvas'); bc.width = 32; bc.height = 256; const b = bc.getContext('2d');
+  const bgr = b.createLinearGradient(0, 0, 0, 256); bgr.addColorStop(0, 'rgba(255,255,255,0.9)'); bgr.addColorStop(1, 'rgba(255,255,255,0)'); b.fillStyle = bgr; b.fillRect(0, 0, 32, 256);
+  const bt = new THREE.CanvasTexture(bc);
+  window.__beams = [];
+  [0xff4fa3, 0x7ad7ff, 0xffd36b, 0xb27cff, 0x6ef0d2].forEach((col, i) => {
+    const geo = new THREE.PlaneGeometry(0.9, 7); geo.translate(0, -3.5, 0);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: bt, color: col, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(-3.2 + i * 1.6, 5.2, -2.2 - (i % 2)); m.userData.ph = i * 1.3; scene.add(m); window.__beams.push(m);
+  });
+  // 반짝이
+  const N = 140, pos = new Float32Array(N * 3), seed = [];
+  for (let i = 0; i < N; i++) { pos.set([(Math.random() - 0.5) * 6, Math.random() * 3.2, -Math.random() * 2.5 - 0.3], i * 3); seed.push(Math.random() * 6.28); }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xfff1a8, size: 0.035, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pts.userData.seed = seed; scene.add(pts); window.__sparkles = pts;
+})();
+
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ───────────────────────── 캐릭터(VRM) 불러오기 ─────────────────────────
+const loader = new GLTFLoader(); loader.register((p) => new VRMLoaderPlugin(p));
+let loadToken = 0;
+
+function setProgress(p, msg) { $('barWrap').style.display = 'block'; $('bar').style.width = (p * 100) + '%'; if (msg) $('startMsg').textContent = msg; }
+
+async function loadModel(urls, label) {
+  const my = ++loadToken; let lastErr;
+  for (const url of (Array.isArray(urls) ? urls : [urls])) {
+    try {
+      const gltf = await loader.loadAsync(url, (e) => { if (e.lengthComputable && my === loadToken) setProgress(e.loaded / e.total, `${label} 불러오는 중… ${Math.round(e.loaded / e.total * 100)}%`); });
+      if (my !== loadToken) return;
+      installVRM(gltf); return;
+    } catch (e) { lastErr = e; console.warn('모델 로드 실패', url, e); }
+  }
+  throw lastErr || new Error('캐릭터를 불러오지 못했어요');
+}
+
+function installVRM(gltf) {
+  const vrm = gltf.userData.vrm;
+  try { VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
+  try { VRMUtils.combineSkeletons(gltf.scene); } catch (e) {}
+  VRMUtils.rotateVRM0(vrm);               // VRM0 이면 정면(+z)을 보게 돌림
+  vrm.scene.traverse((o) => { o.frustumCulled = false; });
+  if (S.vrm) { scene.remove(S.vrm.scene); VRMUtils.deepDispose(S.vrm.scene); }
+  scene.add(vrm.scene);
+  S.vrm = vrm; S.rig = buildRig(vrm);
+  const box = new THREE.Box3().setFromObject(vrm.scene); S.height = Math.max(0.5, box.max.y - box.min.y);
+  const sz = box.getSize(new THREE.Vector3());
+  console.info('캐릭터 키', S.height.toFixed(2), 'm', 'meta', vrm.meta && (vrm.meta.name || vrm.meta.title));
+}
+
+// ───────────────────────── 리타게팅 ─────────────────────────
+// 방법: 사람의 "뼈 방향"만 읽어서, 캐릭터 뼈를 그 방향으로 돌린다(키·체형이 달라도 OK).
+// VRM 의 normalized 뼈대는 기본 자세(T자)에서 회전이 전부 0 이라서 계산이 단순하다.
+const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
+const FINGER_LM = { Index: 5, Middle: 9, Ring: 13, Little: 17 };
+function sideNames(side) {
+  const L = side, n = {};
+  n.upperArm = L + 'UpperArm'; n.lowerArm = L + 'LowerArm'; n.hand = L + 'Hand';
+  n.upperLeg = L + 'UpperLeg'; n.lowerLeg = L + 'LowerLeg'; n.foot = L + 'Foot'; n.toes = L + 'Toes';
+  return n;
+}
+function fingerBones(side) { // [{bone, from, to}] (MediaPipe 손 랜드마크 번호)
+  const out = [];
+  out.push({ bone: side + 'ThumbMetacarpal', a: 1, b: 2 }, { bone: side + 'ThumbProximal', a: 2, b: 3 }, { bone: side + 'ThumbDistal', a: 3, b: 4 });
+  for (const f of FINGERS) { const s = FINGER_LM[f]; out.push({ bone: `${side}${f}Proximal`, a: s, b: s + 1 }, { bone: `${side}${f}Intermediate`, a: s + 1, b: s + 2 }, { bone: `${side}${f}Distal`, a: s + 2, b: s + 3 }); }
+  return out;
+}
+
+function buildRig(vrm) {
+  const H = vrm.humanoid;
+  vrm.scene.updateMatrixWorld(true);
+  const Sq = new THREE.Quaternion(); vrm.scene.getWorldQuaternion(Sq);
+  const rig = { vrm, Sq, Si: Sq.clone().invert(), nodes: {}, rest: {}, handBasis: {}, hipsRest: null, smoothQ: {}, conf: { armleft: 0, armright: 0, legleft: 0, legright: 0 }, handW: { left: 0, right: 0 } };
+  const names = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head'];
+  for (const s of ['left', 'right']) { const n = sideNames(s); names.push(...Object.values(n), s + 'Shoulder'); for (const fb of fingerBones(s)) names.push(fb.bone); }
+  for (const nm of names) { const nd = H.getNormalizedBoneNode(nm); if (nd) rig.nodes[nm] = nd; }
+  const wp = (n) => n.getWorldPosition(V());
+  const dir = (a, b) => (rig.nodes[a] && rig.nodes[b]) ? wp(rig.nodes[b]).sub(wp(rig.nodes[a])).applyQuaternion(rig.Si).normalize() : null;
+  for (const s of ['left', 'right']) {
+    const n = sideNames(s);
+    rig.rest[n.upperArm] = dir(n.upperArm, n.lowerArm); rig.rest[n.lowerArm] = dir(n.lowerArm, n.hand);
+    rig.rest[n.upperLeg] = dir(n.upperLeg, n.lowerLeg); rig.rest[n.lowerLeg] = dir(n.lowerLeg, n.foot);
+    rig.rest[n.foot] = dir(n.foot, n.toes) || V(0, -0.35, 1).normalize();
+    const chains = [[s + 'ThumbMetacarpal', s + 'ThumbProximal', s + 'ThumbDistal'], ...FINGERS.map((f) => ['Proximal', 'Intermediate', 'Distal'].map((x) => s + f + x))];
+    for (const ch of chains) {
+      let prev = null;
+      for (let i = 0; i < ch.length; i++) {
+        const d = i < ch.length - 1 ? dir(ch[i], ch[i + 1]) : null;   // 마지막 마디는 바로 앞 마디와 같은 방향으로 가정
+        rig.rest[ch[i]] = d || prev || V(s === 'left' ? 1 : -1, 0, 0); prev = rig.rest[ch[i]];
+      }
+    }
+    // 손(손목) 기준축: 앞=손목→중지 뿌리, 옆=새끼 뿌리→검지 뿌리
+    const fwd = dir(n.hand, s + 'MiddleProximal'), lat = (rig.nodes[s + 'IndexProximal'] && rig.nodes[s + 'LittleProximal']) ? wp(rig.nodes[s + 'IndexProximal']).sub(wp(rig.nodes[s + 'LittleProximal'])).applyQuaternion(rig.Si).normalize() : null;
+    rig.handBasis[s] = (fwd && lat) ? basisQ(fwd, lat) : null;
+  }
+  const hips = rig.nodes.hips; rig.hipsRest = hips.position.clone();
+  rig.footRestY = Math.min(...['leftFoot', 'rightFoot', 'leftToes', 'rightToes'].filter((k) => rig.nodes[k]).map((k) => rig.nodes[k].getWorldPosition(V()).y));
+  return rig;
+}
+
+// 앞(f)·옆(l) 두 방향으로 회전 만들기 (직교화)
+const _m = new THREE.Matrix4();
+function basisQ(f, l) {
+  const F = f.clone().normalize(); const L = l.clone().addScaledVector(F, -l.dot(F)); if (L.lengthSq() < 1e-6) return null; L.normalize();
+  const N = new THREE.Vector3().crossVectors(F, L).normalize();
+  _m.makeBasis(F, L, N); return new THREE.Quaternion().setFromRotationMatrix(_m);
+}
+
+// 방향 변환: 추적 좌표(MediaPipe) → 월드 → 캐릭터 뼈대 좌표
+const T = (p) => S.mirror ? V(-p.x, -p.y, -p.z) : V(p.x, -p.y, -p.z);
+const toRig = (v, rig) => v.applyQuaternion(rig.Si);
+const _pq = new THREE.Quaternion(), _tq = new THREE.Quaternion();
+
+function parentRigQ(node, rig) { node.parent.getWorldQuaternion(_pq); return _pq.premultiply(rig.Si); }
+function setBone(rig, name, qRigWorld, k, dt, weight = 1) {
+  const node = rig.nodes[name]; if (!node) return;
+  const pq = parentRigQ(node, rig).clone().invert();
+  const local = pq.multiply(qRigWorld);
+  if (weight < 1) local.slerp(new THREE.Quaternion(), 1 - weight);   // 0 이면 그대로(회전 없음)
+  node.quaternion.slerp(local, 1 - Math.exp(-k * dt));
+}
+function aimBone(rig, name, dirRig, k, dt) {
+  const r = rig.rest[name]; if (!r || !dirRig) return;
+  setBone(rig, name, _tq.setFromUnitVectors(r, dirRig).clone(), k, dt);
+}
+const REST_ARM = { left: V(0.22, -1, 0.05).normalize(), right: V(-0.22, -1, 0.05).normalize() };
+const REST_FORE = { left: V(0.08, -1, 0.35).normalize(), right: V(-0.08, -1, 0.35).normalize() };
+
+const LM = { L: { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 }, R: { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 } };
+// 거울 모드: 사람의 왼쪽 → 캐릭터의 오른쪽(화면에서 같은 쪽)
+const personSide = (avSide) => (S.mirror ? (avSide === 'left' ? 'R' : 'L') : (avSide === 'left' ? 'L' : 'R'));
+
+const calQ = new THREE.Quaternion(); let rawHeadQ = new THREE.Quaternion();
+const idleT = { t: 0 };
+const blend = { bs: {}, gaze: { x: 0, y: 0 } };
+
+function solve(dt, tr, now) {
+  const rig = S.rig; if (!rig) return;
+  const hips = rig.nodes.hips;
+  const pose = tr && tr.pose; const W = pose && pose.world, N = pose && pose.norm;
+  const vis = (i) => (W && W[i].visibility !== undefined ? W[i].visibility : (W ? 1 : 0));
+  const P = (i) => T(W[i]);
+  const R = (v) => toRig(v, rig);
+  idleT.t += dt;
+  const breathe = Math.sin(idleT.t * 1.8);
+
+  // ── 몸통 ──
+  let up = V(0, 1, 0), hipR = V(1, 0, 0), shR = V(1, 0, 0);
+  if (pose && Math.min(vis(11), vis(12), vis(23), vis(24)) > 0.35) {
+    const avL = personSide('left'), avR = personSide('right');
+    const hipC = P(23).add(P(24)).multiplyScalar(0.5), shC = P(11).add(P(12)).multiplyScalar(0.5);
+    up = shC.sub(hipC).normalize(); if (up.y < 0.35) up = V(0, 1, 0);
+    hipR = P(LM[avL].hip).sub(P(LM[avR].hip)).normalize();   // 캐릭터 왼쪽(+x) 방향
+    shR = P(LM[avL].sh).sub(P(LM[avR].sh)).normalize();
+  } else { up.set(Math.sin(idleT.t * 0.7) * 0.02, 1, 0).normalize(); }
+  const mk = (r, u) => { const rr = r.clone().addScaledVector(u, -r.dot(u)).normalize(); return basisQ2(rr, u); };
+  const qHip = mk(hipR, up), qSh = mk(shR, up);
+  const toRigQ = (q) => rig.Si.clone().multiply(q).multiply(rig.Sq);
+  const qHipR = toRigQ(qHip), qShR = toRigQ(qSh);
+  hips.quaternion.slerp(qHipR, 1 - Math.exp(-12 * dt));
+  const rel = hips.quaternion.clone().invert().multiply(qShR);
+  const half = new THREE.Quaternion().slerp(rel, 0.5);
+  for (const nm of ['spine', 'chest']) if (rig.nodes[nm]) rig.nodes[nm].quaternion.slerp(half, 1 - Math.exp(-12 * dt));
+  if (rig.nodes.upperChest) rig.nodes.upperChest.quaternion.slerp(new THREE.Quaternion(), 1 - Math.exp(-12 * dt));
+
+  // 위치(좌우 이동 + 점프/쭈그리기)
+  if (N) {
+    const nx = (N[11].x + N[12].x) / 2, ny = (N[11].y + N[12].y) / 2;
+    if (S.baseY === undefined) S.baseY = ny; S.baseY += (ny - S.baseY) * Math.min(1, dt * 0.5);
+    const dx = (S.mirror ? -1 : 1) * clamp((nx - 0.5), -0.5, 0.5) * 1.6, dy = clamp(-(ny - S.baseY) * 1.4, -0.4, 0.35);
+    S.px = damp(S.px || 0, dx, 8, dt); S.py = damp(S.py || 0, dy, 10, dt);
+  } else { S.px = damp(S.px || 0, 0, 3, dt); S.py = damp(S.py || 0, 0, 3, dt); }
+  const off = R(V(S.px, S.py + breathe * 0.004, 0));
+  hips.position.copy(rig.hipsRest).add(off);
+
+  // ── 팔 · 다리 ──
+  for (const side of ['left', 'right']) {
+    const n = sideNames(side), ps = personSide(side), I = LM[ps];
+    const sx = side === 'left' ? 1 : -1;
+    const cArm = pose ? smooth(0.35, 0.75, Math.min(vis(I.sh), vis(I.el), vis(I.wr))) : 0;
+    const cLeg = pose ? smooth(0.35, 0.75, Math.min(vis(I.hip), vis(I.kn), vis(I.an))) : 0;
+    rig.conf['arm' + side] = damp(rig.conf['arm' + side], cArm, 8, dt);
+    rig.conf['leg' + side] = damp(rig.conf['leg' + side], cLeg, 5, dt);
+    const ca = rig.conf['arm' + side], cl = rig.conf['leg' + side];
+    const up_ = pose ? P(I.el).sub(P(I.sh)).normalize() : REST_ARM[side];
+    const fo_ = pose ? P(I.wr).sub(P(I.el)).normalize() : REST_FORE[side];
+    aimBone(rig, n.upperArm, R(REST_ARM[side].clone().lerp(up_, ca).normalize()), 18, dt);
+    aimBone(rig, n.lowerArm, R(REST_FORE[side].clone().lerp(fo_, ca).normalize()), 20, dt);
+    const DOWN = V(0, -1, 0);
+    const th_ = pose ? P(I.kn).sub(P(I.hip)).normalize() : DOWN, sh_ = pose ? P(I.an).sub(P(I.kn)).normalize() : DOWN;
+    aimBone(rig, n.upperLeg, R(DOWN.clone().lerp(th_, cl).normalize()), 14, dt);
+    aimBone(rig, n.lowerLeg, R(DOWN.clone().lerp(sh_, cl).normalize()), 14, dt);
+    const toe_ = pose ? P(I.toe).sub(P(I.heel)) : V(0, 0, 1); toe_.y *= 0.8; toe_.normalize();
+    const cf = cl * (pose ? smooth(0.35, 0.75, Math.min(vis(I.heel), vis(I.toe))) : 0);
+    aimBone(rig, n.foot, R(V(0, -0.25, 1).normalize().lerp(toe_, cf).normalize()), 14, dt);
+  }
+  S.upperOnly = damp(S.upperOnly, pose ? 1 - smooth(0.2, 0.7, Math.max(rig.conf.legleft, rig.conf.legright)) : 0, 2.5, dt);
+
+  // ── 접지(런지/쭈그리기에서 발이 바닥에 붙도록) ──
+  {
+    let want = 0;
+    const jumping = (S.py || 0) > 0.1;
+    if (pose && !jumping && Math.min(rig.conf.legleft, rig.conf.legright) > 0.5) {
+      S.vrm.scene.updateMatrixWorld(true);
+      let minY = 1e9; for (const nm of ['leftFoot', 'rightFoot', 'leftToes', 'rightToes']) if (rig.nodes[nm]) minY = Math.min(minY, rig.nodes[nm].getWorldPosition(V()).y);
+      if (minY < 1e8) want = -(minY - rig.footRestY);
+    }
+    // 측정은 "보정 전" 자세 기준이므로 누적하지 않고 목표값으로 부드럽게 수렴시킨다
+    rig.ground = damp(rig.ground || 0, clamp(want, -0.5, 0.15), want ? 8 : 3, dt);
+    hips.position.add(R(V(0, rig.ground, 0)));
+  }
+
+  // ── 손 · 손가락 ──
+  const found = { left: null, right: null };
+  if (pose && tr.hands && tr.hands.length) {
+    const cands = [];
+    for (const h of tr.hands) for (const avs of ['left', 'right']) {
+      const ps = personSide(avs), wr = N[LM[ps].wr];
+      const d = Math.hypot(h.norm[0].x - wr.x, h.norm[0].y - wr.y);
+      if (d < 0.22 && (wr.visibility ?? 1) > 0.2) cands.push({ h, avs, d });
+    }
+    cands.sort((a, b) => a.d - b.d); const used = new Set();
+    for (const c of cands) if (!found[c.avs] && !used.has(c.h)) { found[c.avs] = c.h; used.add(c.h); }
+  }
+  for (const side of ['left', 'right']) {
+    const n = sideNames(side), h = found[side];
+    rig.handW[side] = damp(rig.handW[side], h ? 1 : 0, h ? 16 : 8, dt);
+    const w = rig.handW[side];
+    // 손목 회전
+    const hb = rig.handBasis[side];
+    if (h && hb) {
+      const hw = h.world.map((p) => R(T(p)));
+      const tb = basisQ(hw[9].clone().sub(hw[0]), hw[5].clone().sub(hw[17]));
+      if (tb) { const Qw = tb.multiply(hb.clone().invert()); setBone(rig, n.hand, Qw, 22, dt, 1); }
+    } else if (rig.nodes[n.hand]) rig.nodes[n.hand].quaternion.slerp(new THREE.Quaternion(), 1 - Math.exp(-10 * dt));
+    // 손가락
+    const hw = h ? h.world.map((p) => R(T(p))) : null;
+    for (const f of fingerBones(side)) {
+      const node = rig.nodes[f.bone]; if (!node) continue;
+      const rest = rig.rest[f.bone];
+      let local;
+      // 쉬는 손: 손가락을 살짝 오므림
+      const curlAxis = new THREE.Vector3().crossVectors(rest, R(V(0, -1, 0))).normalize();
+      const isThumb = f.bone.includes('Thumb');
+      const ang = isThumb ? 0.18 : (f.bone.includes('Proximal') ? 0.3 : 0.4);
+      const relaxed = new THREE.Quaternion().setFromAxisAngle(curlAxis, ang);
+      if (hw && w > 0.02) {
+        const d = hw[f.b].clone().sub(hw[f.a]).normalize();
+        const Qw = new THREE.Quaternion().setFromUnitVectors(rest, d);
+        const pq = parentRigQ(node, rig).clone().invert();
+        const tracked = pq.multiply(Qw);
+        local = relaxed.clone().slerp(tracked, w);
+      } else local = relaxed;
+      node.quaternion.slerp(local, 1 - Math.exp(-26 * dt));
+    }
+  }
+
+  // ── 머리 ──
+  const face = tr && tr.face;
+  const qh = new THREE.Quaternion();
+  if (face && face.matrix) {
+    const m = new THREE.Matrix4().fromArray(face.matrix); m.decompose(V(), qh, V());
+    if (S.mirror) qh.set(qh.x, -qh.y, -qh.z, qh.w);
+  } else if (pose && vis(0) > 0.5) {
+    const nose = P(0), eL = P(7), eR = P(8); const mid = eL.clone().add(eR).multiplyScalar(0.5);
+    const x = (S.mirror ? eL.clone().sub(eR) : eR.clone().sub(eL)).normalize(); // 캐릭터 +x(왼쪽) 방향
+    let z = nose.sub(mid); z.addScaledVector(x, -z.dot(x)); z.normalize(); const y = new THREE.Vector3().crossVectors(z, x).normalize();
+    _m.makeBasis(x, y, z); qh.setFromRotationMatrix(_m);
+  } else qh.identity().setFromEuler(new THREE.Euler(Math.sin(idleT.t * 0.5) * 0.05, Math.sin(idleT.t * 0.7) * 0.15, 0));
+  rawHeadQ.copy(qh);
+  const target = calQ.clone().multiply(qh);
+  const e = new THREE.Euler().setFromQuaternion(target, 'YXZ'); e.y = clamp(e.y, -1.0, 1.0); e.x = clamp(e.x, -0.7, 0.7); e.z = clamp(e.z, -0.6, 0.6); target.setFromEuler(e);
+  const targetRig = rig.Si.clone().multiply(target).multiply(rig.Sq);
+  const neck = rig.nodes.neck, head = rig.nodes.head;
+  if (head) {
+    const parent = (neck || head);
+    const pq = parentRigQ(parent, rig).clone().invert();
+    const total = pq.multiply(targetRig);
+    const nq = new THREE.Quaternion().slerp(total, neck ? 0.4 : 0);
+    const hq = nq.clone().invert().multiply(total);
+    const k = 1 - Math.exp(-(16 + 40 * Math.min(0.6, head.quaternion.angleTo(hq))) * dt);
+    if (neck) neck.quaternion.slerp(nq, k); head.quaternion.slerp(hq, k);
+  }
+
+  // ── 표정 ──
+  const ex = S.vrm.expressionManager;
+  if (ex) {
+    const bsIn = (face && face.bs) || null;
+    const g = (n) => (bsIn && bsIn[n]) || 0;
+    const sm = (k, v, rate) => { blend.bs[k] = damp(blend.bs[k] || 0, v, rate, dt); return blend.bs[k]; };
+    const idleBlink = ((idleT.t % 3.8) > 3.65) ? 1 : 0;
+    const bl = bsIn ? g('eyeBlinkLeft') : idleBlink, br = bsIn ? g('eyeBlinkRight') : idleBlink;
+    const [bAvL, bAvR] = S.mirror ? [br, bl] : [bl, br];   // 거울이면 좌우 바뀜
+    const smile = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2, jaw = g('jawOpen');
+    const set = (name, v) => { try { ex.setValue(name, clamp(v, 0, 1)); } catch (e2) {} };
+    set('blinkLeft', sm('bl', smooth(0.25, 0.8, bAvL), 30)); set('blinkRight', sm('br', smooth(0.25, 0.8, bAvR), 30));
+    set('aa', sm('aa', jaw * 1.1, 28)); set('oh', sm('oh', g('mouthFunnel') * 0.9, 20)); set('ou', sm('ou', g('mouthPucker') * 1.0, 20));
+    set('ih', sm('ih', Math.max(0, (g('mouthStretchLeft') + g('mouthStretchRight')) / 2 * 0.9 - jaw * 0.5), 20));
+    set('happy', sm('hp', clamp((smile - 0.25) * 1.1, 0, 0.7) * (1 - jaw), 12));
+    set('surprised', sm('su', clamp(((g('eyeWideLeft') + g('eyeWideRight')) / 2 + g('browInnerUp')) * 0.7 + jaw * 0.3 - 0.35, 0, 1), 14));
+    set('angry', sm('an', clamp(((g('browDownLeft') + g('browDownRight')) / 2 - 0.35) * 1.5, 0, 0.8), 10));
+    set('sad', sm('sd', clamp((g('mouthFrownLeft') + g('mouthFrownRight')) / 2 * 1.2 - 0.15, 0, 0.8), 10));
+    // 시선: 시선 대상 점을 얼굴 앞에서 좌우/상하로 옮김
+    const gx = ((g('eyeLookInLeft') - g('eyeLookOutLeft')) + (g('eyeLookOutRight') - g('eyeLookInRight'))) / 2 * (S.mirror ? 1 : -1);
+    const gy = ((g('eyeLookUpLeft') + g('eyeLookUpRight')) - (g('eyeLookDownLeft') + g('eyeLookDownRight'))) / 2;
+    blend.gaze.x = damp(blend.gaze.x, clamp(gx * 1.6, -1, 1), 18, dt); blend.gaze.y = damp(blend.gaze.y, clamp(gy * 1.6, -1, 1), 18, dt);
+    if (S.vrm.lookAt) {
+      if (!S.lookTarget) { S.lookTarget = new THREE.Object3D(); scene.add(S.lookTarget); }
+      const hp = head ? head.getWorldPosition(V()) : V(0, 1.4, 0);
+      S.lookTarget.position.set(hp.x + blend.gaze.x * 0.6, hp.y + blend.gaze.y * 0.4, hp.z + 2);
+      S.vrm.lookAt.target = S.lookTarget;
+    }
+  }
+}
+function basisQ2(r, u) { const f = new THREE.Vector3().crossVectors(r, u).normalize(); _m.makeBasis(r, u, f); return new THREE.Quaternion().setFromRotationMatrix(_m); }
+
+// ───────────────────────── MediaPipe 추적 ─────────────────────────
+const video = $('cam');
+const tk = { models: {}, latest: { pose: null, hands: null, face: null }, last: { pose: 0, hands: 0, face: 0 }, ts: { pose: 0, hands: 0, face: 0 }, cost: { pose: 15, hands: 12, face: 10 }, fps: { pose: 0, hands: 0, face: 0 }, cnt: { pose: 0, hands: 0, face: 0 }, t0: performance.now(), ready: false, on: false, vt: -1, delegate: '?' };
+
+async function initTracker() {
+  const vision = await FilesetResolver.forVisionTasks(MP_BASE);
+  const make = async (kind, Cls, url, opts) => {
+    for (const delegate of ['GPU', 'CPU']) {
+      try { const m = await Cls.createFromOptions(vision, { baseOptions: { modelAssetPath: url, delegate }, runningMode: 'VIDEO', ...opts }); if (kind === 'pose') tk.delegate = delegate; return m; }
+      catch (e) { console.warn('모델 생성 실패', kind, delegate, e); }
+    }
+    return null;
+  };
+  tk.models.pose = await make('pose', PoseLandmarker, `${MP_MODELS}/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`, { numPoses: 1 });
+  tk.models.hands = await make('hands', HandLandmarker, `${MP_MODELS}/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task`, { numHands: 2 });
+  tk.models.face = await make('face', FaceLandmarker, `${MP_MODELS}/face_landmarker/face_landmarker/float16/latest/face_landmarker.task`, { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+  tk.ready = true;
+}
+
+async function startCamera(deviceId) {
+  if (tk.stream) tk.stream.getTracks().forEach((t) => t.stop());
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error(isSecureContext ? '이 브라우저는 카메라를 지원하지 않아요.' : '카메라는 https 또는 localhost 주소에서만 쓸 수 있어요.');
+  const base = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } };
+  const tries = deviceId ? [{ ...base, deviceId: { exact: deviceId } }, base] : [{ ...base, facingMode: 'user' }, base];
+  let err;
+  for (const v of tries) { try { tk.stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); break; } catch (e) { err = e; } }
+  if (!tk.stream) throw err;
+  video.srcObject = tk.stream; await new Promise((r) => { video.onloadedmetadata = r; setTimeout(r, 2500); });
+  try { await video.play(); } catch (e) {}
+  tk.on = true; tk.vt = -1;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const sel = $('selCam'); sel.length = 1; cams.forEach((d, i) => sel.append(new Option(d.label || `카메라 ${i + 1}`, d.deviceId)));
+}
+
+const INTERVAL = { pose: 33, face: 45, hands: 45 }, BUDGET = 30;
+function trackStep(now) {
+  if (!tk.ready || !tk.on || video.readyState < 2 || video.currentTime === tk.vt) return;
+  tk.vt = video.currentTime;
+  const order = ['pose', 'face', 'hands'].filter((k) => tk.models[k]).map((k) => ({ k, u: (now - tk.last[k]) / INTERVAL[k] })).sort((a, b) => b.u - a.u);
+  let spent = 0;
+  for (const { k, u } of order) {
+    if (u < 1) continue; if (spent > 0 && spent + tk.cost[k] > BUDGET) continue;
+    const t0 = performance.now(); run(k, now); const d = performance.now() - t0;
+    tk.cost[k] = tk.cost[k] * 0.8 + d * 0.2; spent += d; tk.last[k] = now; tk.cnt[k]++;
+  }
+  if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k in tk.cnt) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
+}
+function run(kind, now) {
+  const ts = Math.max(tk.ts[kind] + 1, Math.round(now)); tk.ts[kind] = ts;
+  try {
+    if (kind === 'pose') { const r = tk.models.pose.detectForVideo(video, ts); if (r.landmarks?.length) tk.latest.pose = { norm: r.landmarks[0], world: r.worldLandmarks[0], t: now }; else if (tk.latest.pose && now - tk.latest.pose.t > 1200) tk.latest.pose = null; }
+    else if (kind === 'hands') { const r = tk.models.hands.detectForVideo(video, ts); const list = (r.landmarks || []).map((l, i) => ({ norm: l, world: r.worldLandmarks[i] })); if (list.length) tk.latest.hands = { list, t: now }; else if (tk.latest.hands && now - tk.latest.hands.t > 600) tk.latest.hands = null; }
+    else { const r = tk.models.face.detectForVideo(video, ts); if (r.faceLandmarks?.length) { const bs = {}; for (const c of (r.faceBlendshapes?.[0]?.categories || [])) bs[c.categoryName] = c.score; tk.latest.face = { bs, matrix: r.facialTransformationMatrixes?.[0]?.data || null, norm: r.faceLandmarks[0], t: now }; } else if (tk.latest.face && now - tk.latest.face.t > 1200) tk.latest.face = null; }
+  } catch (e) { if (!tk.warned) { console.warn('추적 오류', e); tk.warned = true; } }
+}
+
+// ───────────────────────── 아이돌 반응(포즈 → 하트/반짝) ─────────────────────────
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const gcool = {};
+function cheer(text, emojis) {
+  const el = $('cheer'); el.textContent = text; el.classList.add('on'); clearTimeout(cheer.t); cheer.t = setTimeout(() => el.classList.remove('on'), 1800);
+  for (let i = 0; i < 12; i++) {
+    const e = document.createElement('div'); e.className = 'fl'; e.textContent = emojis[i % emojis.length];
+    e.style.left = (35 + Math.random() * 30) + '%'; e.style.top = (30 + Math.random() * 25) + '%'; e.style.fontSize = (26 + Math.random() * 38) + 'px';
+    e.style.setProperty('--dx', (Math.random() * 240 - 120) + 'px'); e.style.setProperty('--dy', -(160 + Math.random() * 300) + 'px'); e.style.setProperty('--r', (Math.random() * 80 - 40) + 'deg'); e.style.animationDelay = Math.random() * 0.3 + 's';
+    document.body.append(e); setTimeout(() => e.remove(), 2600);
+  }
+}
+function gestures(tr, now) {
+  if (!tr) return;
+  const fire = (id, text, em, cd = 3500) => { if (now - (gcool[id] || -1e9) > cd) { gcool[id] = now; cheer(text, em); } };
+  const hands = (tr.hands || []).map((h) => h.norm);
+  for (const h of hands) {
+    const s = d2(h[0], h[9]) || 1e-3, ext = (t, p) => d2(h[t], h[0]) > d2(h[p], h[0]) * 1.08;
+    const i = ext(8, 6), m = ext(12, 10), r = ext(16, 14), p = ext(20, 18);
+    if (i && m && !r && !p && d2(h[8], h[12]) > 0.3 * s) fire('v', '✌️ 브이!', ['✌️', '⭐', '✨']);
+    if (d2(h[4], h[8]) < 0.42 * s && !m && !r && !p) fire('h', '🫰 손하트 💖', ['💖', '💕', '💗']);
+  }
+  if (hands.length === 2) { const [a, b] = hands, s = (d2(a[0], a[9]) + d2(b[0], b[9])) / 2; if (d2(a[4], b[4]) < 0.9 * s && d2(a[8], b[8]) < 1.1 * s && d2(a[0], b[0]) < 3.2 * s) fire('hh', '💖 큰 하트!', ['💗', '💖', '💝', '✨']); }
+  const P = tr.pose; if (P) { const N = P.norm; if ((N[15].visibility ?? 1) > 0.5 && (N[16].visibility ?? 1) > 0.5 && N[15].y < N[0].y - 0.02 && N[16].y < N[0].y - 0.02) fire('up', '🙌 만세!', ['🎉', '✨', '🌟', '💫'], 4000); }
+}
+
+// ───────────────────────── 화면 갱신 ─────────────────────────
+const skel = $('skel'), sctx = skel.getContext('2d');
+const POSE_LINES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 29], [29, 31], [28, 30], [30, 32], [27, 31], [28, 32]];
+const HAND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+function drawSkeleton() {
+  const w = video.videoWidth || 640, h = video.videoHeight || 480; if (skel.width !== 320) { skel.width = 320; skel.height = Math.round(320 * h / w); }
+  const W = skel.width, Hh = skel.height; sctx.clearRect(0, 0, W, Hh); sctx.lineWidth = 3; sctx.lineCap = 'round';
+  const L = tk.latest;
+  if (L.pose) { sctx.strokeStyle = '#ffd36b'; const p = L.pose.norm; for (const [a, b] of POSE_LINES) { if ((p[a].visibility ?? 1) < 0.4 || (p[b].visibility ?? 1) < 0.4) continue; sctx.beginPath(); sctx.moveTo(p[a].x * W, p[a].y * Hh); sctx.lineTo(p[b].x * W, p[b].y * Hh); sctx.stroke(); } }
+  if (L.hands) { sctx.strokeStyle = '#7dff9b'; for (const hd of L.hands.list) for (const [a, b] of HAND_LINES) { sctx.beginPath(); sctx.moveTo(hd.norm[a].x * W, hd.norm[a].y * Hh); sctx.lineTo(hd.norm[b].x * W, hd.norm[b].y * Hh); sctx.stroke(); } }
+  if (L.face?.norm) { sctx.fillStyle = 'rgba(255,120,200,.85)'; for (let i = 0; i < L.face.norm.length; i += 6) { const q = L.face.norm[i]; sctx.fillRect(q.x * W - 1, q.y * Hh - 1, 2.2, 2.2); } }
+}
+
+let last = performance.now(), frames = 0, fpsT = last, fps = 0, shotCb = null, hudT = 0;
+const camPos = { y: 0.8, h: 1.7, x: 0 };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = S.testDt || Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  frames++; if (now - fpsT > 1000) { fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; }
+  const t = now / 1000;
+
+  let tr = null;
+  if (S.mode === 'camera') {
+    trackStep(now); const L = tk.latest;
+    const fresh = (o, k, min) => o && now - o.t < Math.max(min, 2600 / Math.max(0.7, tk.fps[k]));   // 추적이 느린 기기에서도 깜빡이지 않게
+    tr = { pose: fresh(L.pose, 'pose', 500) ? L.pose : null, face: fresh(L.face, 'face', 500) ? L.face : null, hands: fresh(L.hands, 'hands', 300) ? L.hands.list : [] };
+    gestures(tr, now);
+  }
+  solve(dt, tr, now);
+  if (S.vrm) S.vrm.update(dt);   // 머리카락·치마 흔들림(스프링본)
+
+  // 카메라 프레이밍: 다리가 안 보이면 상반신 확대
+  const h = S.height || 1.6, k = S.upperOnly;
+  const tgtH = h * (1.18 + (0.66 - 1.18) * k), tgtY = h * (0.5 + (0.74 - 0.5) * k);
+  camPos.h = damp(camPos.h, tgtH, 3, dt); camPos.y = damp(camPos.y, tgtY, 3, dt);
+  const fovT = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), dist = Math.max(camPos.h, 1.9 * h * 0.62 / Math.max(0.6, camera.aspect) ) / (2 * fovT);
+  camera.position.set(0, camPos.y, dist); camera.lookAt(0, camPos.y, 0);
+
+  // 무대 효과
+  (window.__beams || []).forEach((m) => { m.rotation.z = Math.sin(t * 0.6 + m.userData.ph) * 0.45; m.material.opacity = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.3 + m.userData.ph)); });
+  const sp = window.__sparkles; if (sp) { sp.material.opacity = 0.55 + 0.4 * Math.sin(t * 2.2); sp.rotation.y = t * 0.03; }
+
+  renderer.render(scene, camera);
+  if (shotCb) { const cb = shotCb; shotCb = null; $('c').toBlob(cb, 'image/png'); }
+
+  hudT += dt;
+  if (hudT > 0.15) {
+    hudT = 0;
+    if (S.mode === 'camera') {
+      const L = tk.latest; const chips = document.querySelectorAll('#chips span');
+      chips[0].classList.toggle('ok', !!tr.pose); chips[1].classList.toggle('ok', !!tr.hands.length); chips[2].classList.toggle('ok', !!tr.face);
+      if (S.pip) drawSkeleton();
+      $('status').textContent = `${Math.round(fps)}fps · 인식 몸 ${tk.fps.pose.toFixed(0)} / 손 ${tk.fps.hands.toFixed(0)} / 얼굴 ${tk.fps.face.toFixed(0)} · ${tk.delegate}`;
+    } else $('status').textContent = `${Math.round(fps)}fps · 카메라 꺼짐(대기 모션)`;
+  }
+}
+
+// ───────────────────────── UI 연결 ─────────────────────────
+const sel = $('selModel');
+MODELS.forEach((m) => sel.append(new Option(m.name, m.id)));
+let userModelName = null;
+async function chooseModel(id) {
+  const m = MODELS.find((x) => x.id === id) || MODELS[0];
+  $('credit').textContent = '불러오는 중… ' + m.credit;
+  try { await loadModel(m.urls, m.name); $('credit').textContent = m.credit; } catch (e) { $('credit').textContent = ''; $('status').textContent = '캐릭터를 불러오지 못했어요: ' + (e.message || e); }
+}
+sel.addEventListener('change', () => chooseModel(sel.value));
+async function loadFromFile(file) {
+  if (!file) return; const url = URL.createObjectURL(file);
+  try { await loadModel([url], file.name); $('credit').textContent = '내 모델: ' + file.name; const o = new Option('📂 ' + file.name, 'user'); sel.append(o); sel.value = 'user'; } catch (e) { alert('VRM 파일을 읽지 못했어요: ' + (e.message || e)); }
+}
+$('btnFile').onclick = () => $('file').click();
+$('file').onchange = (e) => loadFromFile(e.target.files[0]);
+addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('on'); });
+addEventListener('dragleave', (e) => { if (e.target === document.documentElement || !e.relatedTarget) $('drop').classList.remove('on'); });
+addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('on'); const f = [...e.dataTransfer.files].find((x) => /\.vrm$/i.test(x.name)); if (f) loadFromFile(f); });
+
+$('btnMirror').onclick = (e) => { S.mirror = !S.mirror; e.currentTarget.classList.toggle('on', S.mirror); e.currentTarget.textContent = S.mirror ? '🪞 거울 모드' : '👥 따라하기 모드'; $('pip').classList.toggle('mir', S.mirror); };
+$('btnPip').onclick = (e) => { S.pip = !S.pip; e.currentTarget.classList.toggle('on', S.pip); $('pip').classList.toggle('hide', !S.pip); };
+$('btnCal').onclick = () => { calQ.copy(rawHeadQ).invert(); cheer('🙂 정면 맞춤!', ['✨']); };
+$('btnFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
+$('btnShot').onclick = async () => {
+  for (const n of ['3', '2', '1']) { $('cheer').textContent = n; $('cheer').classList.add('on'); await new Promise((r) => setTimeout(r, 800)); }
+  $('cheer').classList.remove('on');
+  shotCb = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mirror-idol-${Date.now()}.png`; document.body.append(a); a.click(); a.remove(); };
+};
+$('selCam').onchange = async (e) => { try { await startCamera(e.target.value || undefined); } catch (er) { $('status').textContent = '카메라 오류: ' + er.message; } };
+addEventListener('keydown', (e) => { if (e.key === 'f') $('btnFull').click(); if (e.key === 'c') $('btnCal').click(); if (e.key === 'm') $('btnMirror').click(); });
+
+async function begin(withCamera) {
+  $('startMsg').textContent = ''; $('btnStart').disabled = $('btnNoCam').disabled = true;
+  try {
+    setProgress(0.05, '캐릭터 불러오는 중…');
+    const first = chooseModel(MODELS[0].id);
+    if (withCamera) {
+      setProgress(0.1, 'AI 엔진 불러오는 중…'); await initTracker();
+      setProgress(0.3, '카메라 연결 중…'); await startCamera(); S.mode = 'camera'; $('pip').classList.remove('hide');
+    } else { $('pip').classList.add('hide'); }
+    await first;
+    if (!S.vrm) throw new Error('캐릭터를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
+    $('start').classList.add('hidden');
+    cheer(withCamera ? '🎤 무대 시작! 손을 흔들어 보세요 👋' : '🎤 카메라 없이 보는 중', ['✨', '💖']);
+  } catch (e) {
+    console.error(e);
+    let msg = e.message || String(e);
+    if (e.name === 'NotAllowedError') msg = '카메라를 허용해 주세요. (주소창 왼쪽 자물쇠 → 카메라 허용)';
+    else if (e.name === 'NotFoundError') msg = '연결된 카메라가 없어요. "카메라 없이 보기"를 눌러 보세요.';
+    $('startMsg').textContent = msg; $('btnStart').disabled = $('btnNoCam').disabled = false; $('barWrap').style.display = 'none';
+  }
+}
+$('btnStart').onclick = () => begin(true);
+$('btnNoCam').onclick = () => begin(false);
+$('pip').classList.add('hide');
+requestAnimationFrame(frame);
+window.__app = { S, tk, scene, camera, renderer, begin, solve, MODELS };
+const q = new URLSearchParams(location.search);
+if (q.has('nocam')) setTimeout(() => begin(false), 200);
+if (q.has('cam')) setTimeout(() => begin(true), 200);
+</script>
+</body>
+</html>
