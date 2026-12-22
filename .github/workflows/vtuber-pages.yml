@@ -1,0 +1,37 @@
+name: Vtuber 웹 배포
+
+# "나도 버튜버!" 웹앱(vtuber/)을 GitHub Pages(https)에 올린다. 카메라는 https 에서만 켜지기 때문.
+# 사용 전: 저장소 Settings → Pages → Source 를 "GitHub Actions" 로 바꿔야 한다.
+# 수동 실행(Actions → Vtuber 웹 배포 → Run workflow) 전용이라 평소 푸시에는 아무 일도 하지 않는다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: vtuber-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 웹앱 파일만 모으기
+        run: |
+          mkdir _site
+          cp -r vtuber/index.html vtuber/style.css vtuber/sw.js vtuber/manifest.webmanifest vtuber/js vtuber/icons vtuber/vendor vtuber/models _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b0f3d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>나도 버튜버!</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="bg"></canvas>
+  <canvas id="gl"></canvas>
+  <div id="fx"></div>
+
+  <!-- 왼쪽 위: 방송 정보 -->
+  <div id="liveInfo" class="hud">
+    <span class="live"><i></i>LIVE</span>
+    <span class="views">👁 <b id="viewerCount">0</b></span>
+    <div class="ttl"><b id="chTitle">첫 방송!</b><small id="chName">내 채널</small></div>
+    <button id="subBtn" class="sub">구독</button>
+  </div>
+
+  <!-- 오른쪽 위: 도구 -->
+  <div id="toolbar" class="hud">
+    <button data-act="char"><span>🎭</span><em>캐릭터</em></button>
+    <button data-act="bg"><span>🖼️</span><em>배경</em></button>
+    <button data-act="shot"><span>📸</span><em>사진</em></button>
+    <button data-act="pip"><span>🧍</span><em>내 모습</em></button>
+    <button data-act="set"><span>⚙️</span><em>설정</em></button>
+    <button data-act="full"><span>⛶</span><em>전체화면</em></button>
+  </div>
+
+  <!-- 왼쪽: 미션 -->
+  <div id="missionBox" class="hud">
+    <div class="mh">🎯 방송 미션 <b id="missionCount">0/6</b></div>
+    <ul id="missions"></ul>
+  </div>
+
+  <!-- 오른쪽 아래: 후원 + 채팅 -->
+  <div id="superBox"></div>
+  <div id="chatBox" class="hud"><div id="chatList"></div></div>
+
+  <!-- 왼쪽 아래: 카메라 미리보기 -->
+  <div id="pip" class="hud">
+    <div class="pipv"><video id="pipVideo" playsinline muted autoplay></video><canvas id="pipSkel"></canvas></div>
+    <div id="chips"><span data-k="pose">몸</span><span data-k="hands">손</span><span data-k="face">얼굴</span><small id="fps"></small></div>
+  </div>
+
+  <div id="hint" class="on"><div class="hintcard"><div class="big">👋 카메라 앞에 서 보세요!</div><div class="small">몸 · 손 · 얼굴이 캐릭터로 변신해요</div></div></div>
+  <div id="banner"></div>
+  <div id="count"></div>
+  <div id="flash"></div>
+
+  <!-- 옆 패널 -->
+  <aside id="panel" class="closed">
+    <header><div id="tabs"></div><button id="panelClose" aria-label="닫기">✕</button></header>
+    <div id="panelBody"></div>
+  </aside>
+
+  <!-- 사진 결과 -->
+  <div id="shotModal" class="overlay hidden">
+    <div class="card shotcard"><img id="shotImg" alt="찍은 사진"><div class="row"><button id="shotSave" class="big">💾 저장</button><button id="shotClose" class="ghost">닫기</button></div></div>
+  </div>
+
+  <!-- 시작 화면 -->
+  <div id="start" class="overlay">
+    <div class="card">
+      <div class="logo">🎤</div>
+      <h1>나도 버튜버!</h1>
+      <p class="lead">카메라 앞에 서면 <b>몸 · 손 · 발 · 얼굴</b>이<br>캐릭터로 변신해요</p>
+      <div class="steps"><span>1. 카메라 허용</span><span>2. 한 걸음 뒤로</span><span>3. 손 흔들기 👋</span></div>
+      <button id="btnStart" class="big">▶ 방송 시작</button>
+      <button id="btnDemo" class="ghost">카메라 없이 데모 보기</button>
+      <div id="startMsg" class="msgline"></div>
+      <small>카메라 영상은 이 기기 안에서만 처리돼요. 저장하거나 보내지 않아요.</small>
+    </div>
+  </div>
+  <div id="loading" class="overlay hidden"><div class="card"><div class="spin"></div><div id="loadMsg">불러오는 중…</div></div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
