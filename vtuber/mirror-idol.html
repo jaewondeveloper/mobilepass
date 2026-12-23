@@ -592,7 +592,7 @@ async function initLegacy() {   // 워커를 못 쓰는 환경용 대체 경로(
     }
     return null;
   };
-  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });   // 큰 관절만(얼굴·손 모델은 만들지 않음)
+  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });   // 큰 관절만(얼굴·손 모델은 만들지 않음)
   if (!tk.m.pose) throw new Error('몸 인식 모델을 만들지 못했어요');
   tk.ready = true;
 }
@@ -620,15 +620,26 @@ function personInfo(lm, i) {
   for (const k of POSE_KEYS) { const p = lm[k]; if ((p.visibility ?? 1) < 0.4) continue; n++; sx += p.x; sy += p.y; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
   return { i, n, size: n < 3 ? 0 : Math.hypot((x1 - x0) * tk.vw, (y1 - y0) * tk.vh), c: n ? { x: sx / n, y: sy / n } : { x: 0.5, y: 0.5 } };
 }
+// 여러 명일 때 누구를 따라 할지: 한 번 정하면 계속 그 사람을 따라간다(지나가는 사람이 끼어들어도 안 뺏김).
+// 처음 고를 때는 "가운데에 가깝고 큰(가까운) 사람"을 우선한다. 다른 사람이 오래(0.8초) 훨씬 더 가운데·앞에 있을 때만 바꾼다.
 function pickPerson(list, now) {
-  const info = list.map(personInfo); let best = info.reduce((a, b) => (b.size > a.size ? b : a));
+  const info = list.map(personInfo).filter((o) => o.size > 0);
+  if (!info.length) return 0;
+  const score = (o) => { const center = Math.max(0, 1 - Math.abs(o.c.x - 0.5) / 0.5); return o.size * (0.35 + 0.65 * center * center); };
+  info.forEach((o) => { o.sc = score(o); });
+  let best = info.reduce((a, b) => (b.sc > a.sc ? b : a));
   const prev = tk.who, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); let keep = false;
   if (prev && now - prev.t < 1500) {
-    const near = info.filter((o) => o.size > 0).sort((a, b) => dist(a.c, prev.c) - dist(b.c, prev.c))[0];
-    if (near && dist(near.c, prev.c) < 0.3) { keep = true; if (near !== best && best.size < near.size * 1.35) best = near; }
+    // 지금 따라 하는 사람: 위치가 가깝고 크기가 비슷한 사람
+    const cand = info.filter((o) => dist(o.c, prev.c) < 0.3 && o.size > prev.size * 0.55 && o.size < prev.size * 1.8).sort((a, b) => dist(a.c, prev.c) - dist(b.c, prev.c))[0];
+    if (cand) {
+      keep = true;
+      if (cand !== best && best.sc > cand.sc * 1.8) { tk.swT = tk.swT || now; if (now - tk.swT < 800) best = cand; else tk.swT = 0; }   // 훨씬 더 나은 사람이 0.8초 이상 계속될 때만 교체
+      else { tk.swT = 0; best = cand; }
+    }
   }
-  if (!keep || (prev && dist(best.c, prev.c) >= 0.3)) { tk.filt = {}; tk.latest.faceCrop = null; tk.latest.face = null; tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null }; S.baseY = undefined; }   // 사람이 바뀌면 필터·이전 결과 초기화
-  tk.who = { c: best.c, t: now }; return best.i;
+  if (!keep || (prev && dist(best.c, prev.c) >= 0.3)) { tk.swT = 0; tk.filt = {}; tk.latest.faceCrop = null; tk.latest.face = null; tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null }; S.baseY = undefined; S.swap = false; S.yawA = undefined; S.lastTorso = null; }   // 사람이 바뀌면 필터·이전 결과 초기화
+  tk.who = { c: best.c, t: now, size: best.size }; return best.i;
 }
 
 // 필터 도우미
@@ -835,7 +846,7 @@ const makeWorker = () => new Worker(URL.createObjectURL(new Blob([workerSource(n
 async function initWorkers() {   // 기본: 몸 인식 워커 하나(가벼운 모델, 한 명)
   if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') throw new Error('이 브라우저는 워커 인식을 지원하지 않아요');
   W.body = makeWorker();
-  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
+  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 3, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
   const rb = await sendInit(W.body, bodyModels);
   if (rb.failed.includes('pose')) throw new Error('몸 인식 모델을 만들지 못했어요');
   tk.delegate = rb.used.pose || '?'; tk.worker = true;
