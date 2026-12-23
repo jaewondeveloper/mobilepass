@@ -118,6 +118,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
+const MP_BUNDLE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.cjs';   // 워커(별도 스레드)에서 쓰는 번들
 const MP_MODELS = 'https://storage.googleapis.com/mediapipe-models';
 const POSE_URLS = [`${MP_MODELS}/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task`, `${MP_MODELS}/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`];
 const HAND_URL = `${MP_MODELS}/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task`;
@@ -553,10 +554,10 @@ class OneEuro {
 }
 const mkF = (n, c, b) => Array.from({ length: n }, () => new OneEuro(c, b));
 const video = $('cam');
-const tk = { m: {}, latest: { pose: null, hands: null, face: null, handCrop: { L: null, R: null }, faceCrop: null }, last: {}, ts: {}, cost: { pose: 14, face: 10, handL: 8, handR: 8, hands: 10, faceVid: 10 }, fps: {}, cnt: {}, t0: performance.now(), ready: false, on: false, vt: -1, delegate: '?', vw: 640, vh: 480, filt: {}, slow: 1 };
+const tk = { m: {}, latest: { pose: null, hands: null, face: null, handCrop: { L: null, R: null }, faceCrop: null }, last: {}, ts: {}, cost: { pose: 14, face: 10, handL: 8, handR: 8, hands: 10, faceVid: 10 }, fps: {}, cnt: {}, t0: performance.now(), ready: false, on: false, vt: -1, delegate: '?', vw: 640, vh: 480, filt: {}, slow: 1, worker: false };
 const crop = document.createElement('canvas'); crop.width = crop.height = 256; const cctx = crop.getContext('2d');
 
-async function initTracker() {
+async function initLegacy() {   // 워커를 못 쓰는 환경용 대체 경로(메인 스레드에서 인식)
   const vision = await FilesetResolver.forVisionTasks(MP_BASE);
   const make = async (kind, Cls, urls, opts, mode = 'VIDEO') => {
     for (const url of [].concat(urls)) for (const delegate of ['GPU', 'CPU']) {
@@ -586,7 +587,7 @@ async function startCamera(deviceId) {
   if (!tk.stream) throw err;
   video.srcObject = tk.stream; await new Promise((r) => { video.onloadedmetadata = r; setTimeout(r, 2500); });
   try { await video.play(); } catch (e) {}
-  tk.on = true; tk.vt = -1; tk.vw = video.videoWidth || 640; tk.vh = video.videoHeight || 480;
+  tk.on = true; tk.vt = -1; tk.vw = video.videoWidth || 640; tk.vh = video.videoHeight || 480; watchFrames();
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); S.cams = cams;
   S.camId = tk.stream.getVideoTracks()[0]?.getSettings().deviceId; $('bCam').classList.toggle('hidden', cams.length < 2);
 }
@@ -682,6 +683,10 @@ const INTERVAL = { pose: 0, face: 22, handL: 22, handR: 22, hands: 100, faceVid:
 const Qs = { level: 0, low: 0 };
 async function swapPoseLite() {
   if (!POSE_URLS[1]) return;
+  if (tk.worker) {   // 워커 경로: 몸 워커에 가벼운 모델을 새로 만들게 한다(끝나면 교체)
+    try { const r = await sendInit(W.body, [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, sources: await modelSources([POSE_URLS[1]]) }]); if (!r.failed.length) { tk.ts.pose = 0; tk.delegate = (r.used.pose || tk.delegate); } } catch (e) { console.warn('가벼운 몸 모델 교체 실패', e); }
+    return;
+  }
   try {
     const vision = await FilesetResolver.forVisionTasks(MP_BASE);
     const m = await PoseLandmarker.createFromOptions(vision, { baseOptions: { ...(await modelOpt(POSE_URLS[1])), delegate: tk.delegate.startsWith('GPU') ? 'GPU' : 'CPU' }, runningMode: 'VIDEO', numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
@@ -714,38 +719,168 @@ function trackStep(now) {
   }
   if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k of Object.keys(tk.cnt)) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
 }
-function run(kind, now) {
-  const t = now / 1000; tk.ts[kind] = Math.max((tk.ts[kind] || 0) + 1, Math.round(now));
-  try {
-    if (kind === 'pose') {
-      const r = tk.m.pose.detectForVideo(src(), tk.ts[kind]);
-      if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
-        { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.65, 1)) - tk.slow) * 0.1; } tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.4, 14), world: filterLms('pw', r.worldLandmarks[k], t, 2.0, 10), t: now }; }
-      else if (tk.latest.pose && now - tk.latest.pose.t > 1000) tk.latest.pose = null;
-    } else if (kind === 'face') {
-      const R = headRect(); if (!R || !tk.m.faceImg) return; drawCrop(R);
-      const f = faceResult(tk.m.faceImg.detect(crop), t, mapper(R)); if (f) tk.latest.faceCrop = f;
-    } else if (kind === 'faceVid') {
-      if (!tk.m.faceVid) return;
-      const r = tk.m.faceVid.detectForVideo(src(), tk.ts[kind]), fl = r.faceLandmarks || []; let idx = 0;
-      if (fl.length > 1) { // 여러 얼굴: 따라 하는 사람의 코에 가장 가까운 얼굴(몸이 안 잡히면 가장 큰 얼굴)
-        const P = tk.latest.pose, ref = P ? P.norm[0] : null, area = (l) => { let a = 9, b = -9; for (const p of l) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return b - a; };
-        const score = (l) => (ref ? -Math.hypot(l[1].x - ref.x, l[1].y - ref.y) : area(l)); idx = fl.reduce((bi, l, i) => (score(l) > score(fl[bi]) ? i : bi), 0);
-      }
-      const f = faceResult(r, t, null, idx); if (f) tk.latest.face = f;
-    } else if (kind === 'handL' || kind === 'handR') {
-      const p = kind.slice(4), R = handRect(p); if (!R || !tk.m.handImg) return; drawCrop(R);
-      const r = tk.m.handImg.detect(crop);
-      if (r.landmarks?.length) tk.latest.handCrop[p] = handResult('c' + p, r.landmarks[0], r.worldLandmarks[0], t, mapper(R), p);
-      else if (tk.latest.handCrop[p] && now - tk.latest.handCrop[p].t > 500) tk.latest.handCrop[p] = null;
-    } else if (kind === 'hands') {
-      if (!tk.m.handVid) return;
-      const r = tk.m.handVid.detectForVideo(src(), tk.ts[kind]);
-      const list = (r.landmarks || []).map((lm, i) => ({ lm, wl: r.worldLandmarks[i] })).sort((a, b) => a.lm[0].x - b.lm[0].x);
-      if (list.length) tk.latest.hands = { list: list.map((h, i) => handResult('v' + i + list.length, h.lm, h.wl, t, null, null)), t: now };
-      else if (tk.latest.hands && now - tk.latest.hands.t > 500) tk.latest.hands = null;
+// 인식 결과 처리(워커 경로와 대체 경로가 같이 쓴다). r = MediaPipe 결과, R = 확대 영역(확대 인식일 때)
+function consume(kind, r, now, R) {
+  const t = now / 1000;
+  if (kind === 'pose') {
+    if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
+      { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.65, 1)) - tk.slow) * 0.1; }
+      tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.4, 14), world: filterLms('pw', r.worldLandmarks[k], t, 2.0, 10), t: now }; }
+    else if (tk.latest.pose && now - tk.latest.pose.t > 1000) tk.latest.pose = null;
+  } else if (kind === 'face') {
+    const f = faceResult(r, t, mapper(R)); if (f) tk.latest.faceCrop = f;
+  } else if (kind === 'faceVid') {
+    const fl = r.faceLandmarks || []; let idx = 0;
+    if (fl.length > 1) { // 여러 얼굴: 따라 하는 사람의 코에 가장 가까운 얼굴(몸이 안 잡히면 가장 큰 얼굴)
+      const P = tk.latest.pose, ref = P ? P.norm[0] : null, area = (l) => { let a = 9, b = -9; for (const p of l) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return b - a; };
+      const score = (l) => (ref ? -Math.hypot(l[1].x - ref.x, l[1].y - ref.y) : area(l)); idx = fl.reduce((bi, l, i) => (score(l) > score(fl[bi]) ? i : bi), 0);
     }
+    const f = faceResult(r, t, null, idx); if (f) tk.latest.face = f;
+  } else if (kind === 'handL' || kind === 'handR') {
+    const p = kind.slice(4);
+    if (r.landmarks?.length) tk.latest.handCrop[p] = handResult('c' + p, r.landmarks[0], r.worldLandmarks[0], t, mapper(R), p);
+    else if (tk.latest.handCrop[p] && now - tk.latest.handCrop[p].t > 500) tk.latest.handCrop[p] = null;
+  } else if (kind === 'hands') {
+    const list = (r.landmarks || []).map((lm, i) => ({ lm, wl: r.worldLandmarks[i] })).sort((a, b) => a.lm[0].x - b.lm[0].x);
+    if (list.length) tk.latest.hands = { list: list.map((h, i) => handResult('v' + i + list.length, h.lm, h.wl, t, null, null)), t: now };
+    else if (tk.latest.hands && now - tk.latest.hands.t > 500) tk.latest.hands = null;
+  }
+}
+function run(kind, now) {   // 대체 경로: 메인 스레드에서 직접 인식
+  tk.ts[kind] = Math.max((tk.ts[kind] || 0) + 1, Math.round(now));
+  try {
+    let r, R = null;
+    if (kind === 'pose') r = tk.m.pose.detectForVideo(src(), tk.ts[kind]);
+    else if (kind === 'face') { R = headRect(); if (!R || !tk.m.faceImg) return; drawCrop(R); r = tk.m.faceImg.detect(crop); }
+    else if (kind === 'faceVid') { if (!tk.m.faceVid) return; r = tk.m.faceVid.detectForVideo(src(), tk.ts[kind]); }
+    else if (kind === 'handL' || kind === 'handR') { R = handRect(kind.slice(4)); if (!R || !tk.m.handImg) return; drawCrop(R); r = tk.m.handImg.detect(crop); }
+    else if (kind === 'hands') { if (!tk.m.handVid) return; r = tk.m.handVid.detectForVideo(src(), tk.ts[kind]); }
+    consume(kind, r, now, R);
   } catch (e) { if (!tk.warned) { console.warn('추적 오류', kind, e); tk.warned = true; } }
+}
+
+// ───────────────────────── 워커(별도 스레드)에서 인식 ─────────────────────────
+// 인식(AI)은 한 번에 수십 ms 걸린다. 화면을 그리는 스레드에서 돌리면 그동안 화면이 멈춰서 "끊김"이 생긴다.
+// 그래서 인식은 전부 워커에서 돌리고, 화면은 항상 부드럽게 그린다. 몸(워커1)과 얼굴·손(워커2)은 서로 병렬로 돈다.
+// 카메라 프레임이 오면 "가장 최신 프레임만" 보내고, 처리 중에 지나간 프레임은 버려서 지연이 쌓이지 않게 한다.
+const W = { body: null, detail: null, busy: { body: false, detail: false }, id: 0, meta: new Map(), avail: {}, errs: 0 };
+const workerSource = (bundle) => 'var exports = {}; var module = { exports: exports };\n' + 'importScripts(' + JSON.stringify(bundle) + ');\n' + `
+const MP = (module.exports && module.exports.FilesetResolver) ? module.exports : exports;
+const models = {};
+self.onmessage = async (e) => {
+  const m = e.data;
+  try {
+    if (m.type === 'init') {
+      const vision = await MP.FilesetResolver.forVisionTasks(m.wasm), failed = [];
+      for (const d of m.models) {
+        let lm = null, used = '';
+        for (const src of d.sources) for (const delegate of m.delegates) {
+          if (lm) break;
+          try {
+            const base = src.buffer ? { modelAssetBuffer: new Uint8Array(src.buffer) } : { modelAssetPath: src.url };
+            lm = await MP[d.cls].createFromOptions(vision, Object.assign({ baseOptions: Object.assign(base, { delegate: delegate }), runningMode: d.mode }, d.opts)); used = delegate + (src.url ? (src.url.indexOf('full') >= 0 ? '·full' : src.url.indexOf('lite') >= 0 ? '·lite' : '') : '');
+          } catch (err) { lm = null; }
+        }
+        if (!lm) { failed.push(d.key); continue; }
+        if (models[d.key]) { try { models[d.key].lm.close(); } catch (err) {} }
+        models[d.key] = { lm: lm, mode: d.mode, pick: d.pick, used: used };
+      }
+      self.postMessage({ type: 'ready', failed: failed, used: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.used])) });
+    } else if (m.type === 'run') {
+      const M = models[m.key], t0 = performance.now();
+      const r = M.mode === 'VIDEO' ? M.lm.detectForVideo(m.bitmap, m.ts) : M.lm.detect(m.bitmap);
+      if (m.bitmap.close) m.bitmap.close();
+      const out = {}; for (const k of M.pick) out[k] = r[k];
+      self.postMessage({ type: 'res', key: m.key, id: m.id, ms: performance.now() - t0, r: out });
+    }
+  } catch (err) { if (m.bitmap && m.bitmap.close) { try { m.bitmap.close(); } catch (e2) {} } self.postMessage({ type: 'err', id: m.id, msg: String(err && err.message || err) }); }
+};`;
+async function modelSources(urls) {   // 모델 파일을 워커에 어떻게 넘길지(주소 또는 바이트)
+  const out = [];
+  for (const u of urls) { const o = await modelOpt(u); out.push(o.modelAssetBuffer ? { buffer: o.modelAssetBuffer.buffer } : { url: new URL(o.modelAssetPath, location.href).href }); }
+  return out;
+}
+function sendInit(worker, models) {
+  const tr = []; for (const d of models) for (const s of d.sources) if (s.buffer) tr.push(s.buffer);
+  return new Promise((ok, no) => {
+    const h = (e) => { if (e.data.type === 'ready') { worker.removeEventListener('message', h); ok(e.data); } else if (e.data.type === 'err') { worker.removeEventListener('message', h); no(new Error(e.data.msg)); } };
+    worker.addEventListener('message', h); worker.onerror = (ev) => no(new Error('워커 오류: ' + (ev.message || '')));
+    worker.postMessage({ type: 'init', wasm: new URL(MP_BASE, location.href).href, delegates: ['GPU', 'CPU'], models }, tr);
+  });
+}
+async function initWorkers() {
+  if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') throw new Error('이 브라우저는 워커 인식을 지원하지 않아요');
+  const src = workerSource(new URL(MP_BUNDLE, location.href).href), mk = () => new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  const fopt = { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 };
+  const FP = ['faceLandmarks', 'faceBlendshapes', 'facialTransformationMatrixes'], HP = ['landmarks', 'worldLandmarks'];
+  W.body = mk(); W.detail = mk();
+  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: HP, opts: { numPoses: 3, minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35, minTrackingConfidence: 0.5 }, sources: await modelSources(POSE_URLS) }];
+  const detailModels = [
+    { key: 'faceImg', cls: 'FaceLandmarker', mode: 'IMAGE', pick: FP, opts: fopt, sources: await modelSources([FACE_URL]) },
+    { key: 'faceVid', cls: 'FaceLandmarker', mode: 'VIDEO', pick: FP, opts: { ...fopt, numFaces: 3 }, sources: await modelSources([FACE_URL]) },
+    { key: 'handImg', cls: 'HandLandmarker', mode: 'IMAGE', pick: HP, opts: { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },
+    { key: 'handVid', cls: 'HandLandmarker', mode: 'VIDEO', pick: HP, opts: { numHands: 4, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },
+  ];
+  const [rb, rd] = await Promise.all([sendInit(W.body, bodyModels), sendInit(W.detail, detailModels)]);
+  if (rb.failed.includes('pose')) throw new Error('몸 인식 모델을 만들지 못했어요');
+  for (const k of ['faceImg', 'faceVid', 'handImg', 'handVid']) W.avail[k] = !rd.failed.includes(k);
+  tk.delegate = rb.used.pose || '?'; tk.worker = true;
+  W.body.onmessage = (e) => onWorkerMsg('body', e.data); W.detail.onmessage = (e) => onWorkerMsg('detail', e.data);
+  W.body.onerror = W.detail.onerror = (ev) => console.warn('워커 오류', ev.message);
+}
+const KEY_OF = { pose: 'pose', face: 'faceImg', faceVid: 'faceVid', handL: 'handImg', handR: 'handImg', hands: 'handVid' };
+const bmp = (source, w, h) => createImageBitmap(source, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }).catch(() => createImageBitmap(source));
+function onVideoFrame(now) {   // 새 카메라 프레임이 올 때마다
+  if (!tk.ready || !tk.on || video.readyState < 2) return;
+  const m0 = performance.now();
+  tk.vw = video.videoWidth || tk.vw; tk.vh = video.videoHeight || tk.vh; tk.frameSeq = (tk.frameSeq || 0) + 1;
+  prepFrame(now); kick(now);
+  tk.mainMs = (tk.mainMs || 0) + performance.now() - m0;   // 인식 때문에 화면 스레드를 쓴 시간(진단용)
+}
+function kick(now) {   // 일할 수 있는 워커가 놀고 있으면 최신 프레임을 보낸다
+  if (!W.busy.body && tk.bodySeq !== tk.frameSeq) dispatchBody(now);
+  if (!W.busy.detail && tk.detailSeq !== tk.frameSeq) dispatchDetail(now);
+}
+function dispatchBody(now) {
+  W.busy.body = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, ts = Math.max((tk.ts.pose || 0) + 1, Math.round(now)); tk.ts.pose = ts;
+  const w = Math.min(640, tk.vw), h = Math.round(w * tk.vh / tk.vw);
+  bmp(src(), w, h).then((b) => { W.meta.set(id, { kind: 'pose', t0: now }); W.body.postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy.body = false; });
+}
+function dispatchDetail(now) {
+  const L = tk.latest, hasHead = !!headRect(), tasks = [];
+  if (hasHead && W.avail.faceImg) tasks.push('face');
+  if (W.avail.faceVid && (!hasHead || !L.faceCrop || (Qs.level < 1 && now - L.faceCrop.t > 400) || now - L.faceCrop.t > 1500)) tasks.push('faceVid');
+  for (const p of ['L', 'R']) if (W.avail.handImg && handRect(p)) tasks.push('hand' + p);
+  const cropsOk = L.handCrop.L && L.handCrop.R && now - L.handCrop.L.t < 300 && now - L.handCrop.R.t < 300;
+  if (W.avail.handVid && !cropsOk && (Qs.level < 1 || !L.pose)) tasks.push('hands');
+  let best = null, bu = 0.999;   // 오래 못 돈 것부터
+  for (const k of tasks) { const u = (now - (tk.last[k] || 0)) / Math.max(16, INTERVAL[k] || 16); if (u > bu) { bu = u; best = k; } }
+  if (!best) return;
+  const id = ++W.id; tk.detailSeq = tk.frameSeq; tk.last[best] = now; W.busy.detail = true; let R = null, p;
+  if (best === 'face') { R = headRect(); drawCrop(R); p = createImageBitmap(crop); }
+  else if (best === 'handL' || best === 'handR') { R = handRect(best.slice(4)); drawCrop(R); p = createImageBitmap(crop); }
+  else p = bmp(src(), Math.min(640, tk.vw), Math.round(Math.min(640, tk.vw) * tk.vh / tk.vw));
+  const msg = { type: 'run', key: KEY_OF[best], id }; if (best === 'faceVid' || best === 'hands') msg.ts = tk.ts[best] = Math.max((tk.ts[best] || 0) + 1, Math.round(now));
+  p.then((b) => { msg.bitmap = b; W.meta.set(id, { kind: best, R, t0: now }); W.detail.postMessage(msg, [b]); }).catch(() => { W.busy.detail = false; });
+}
+function onWorkerMsg(role, m) {
+  if (m.type === 'err') { W.busy[role] = false; W.meta.delete(m.id); if (W.errs++ < 3) console.warn('인식 오류', m.msg); kick(performance.now()); return; }
+  if (m.type !== 'res') return;
+  const meta = W.meta.get(m.id); W.meta.delete(m.id); W.busy[role] = false; if (!meta) return;
+  const now = performance.now(), m0 = now; let r = m.r; if (tk.hook) r = tk.hook(meta.kind, r) || r;
+  try { consume(meta.kind, r, now, meta.R); } catch (e) { if (!tk.warned) { console.warn('추적 오류', meta.kind, e); tk.warned = true; } }
+  tk.cnt[meta.kind] = (tk.cnt[meta.kind] || 0) + 1; tk.cost[meta.kind] = m.ms; tk.lat = (tk.lat || 0) * 0.9 + (now - meta.t0) * 0.1;   // lat: 프레임을 보낸 뒤 결과가 돌아오기까지 지연(ms)
+  if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k of Object.keys(tk.cnt)) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
+  kick(now); tk.mainMs = (tk.mainMs || 0) + performance.now() - m0;
+}
+function watchFrames() {   // 카메라가 새 프레임을 줄 때마다 onVideoFrame 호출(지원하면 requestVideoFrameCallback, 아니면 화면 갱신 때마다 확인)
+  if (tk.watching || !tk.worker) return; tk.watching = true;
+  if (video.requestVideoFrameCallback) { const cb = () => { onVideoFrame(performance.now()); if (tk.on) video.requestVideoFrameCallback(cb); else tk.watching = false; }; video.requestVideoFrameCallback(cb); }
+  else { let lastT = -1; const poll = () => { if (!tk.on) { tk.watching = false; return; } if (video.currentTime !== lastT) { lastT = video.currentTime; onVideoFrame(performance.now()); } requestAnimationFrame(poll); }; requestAnimationFrame(poll); }
+}
+async function initTracker() {
+  try { await initWorkers(); tk.ready = true; }
+  catch (e) { console.warn('워커 인식을 쓸 수 없어서 기본 방식으로 전환해요', e); tk.worker = false; for (const w of [W.body, W.detail]) { try { w && w.terminate(); } catch (e2) {} } W.body = W.detail = null; await initLegacy(); }
 }
 
 // ───────────────────────── 화면 갱신 ─────────────────────────
@@ -773,7 +908,7 @@ function frame(now) {
 
   let tr = null;
   if (S.mode === 'camera') {
-    trackStep(now); const L = tk.latest;
+    if (!tk.worker) trackStep(now); const L = tk.latest;
     const fresh = (o, k, min) => o && now - o.t < Math.max(min, 2600 / Math.max(0.7, tk.fps[k] || 30));   // 추적이 느린 기기에서도 깜빡이지 않게
     const face = fresh(L.faceCrop, 'face', 350) ? L.faceCrop : (fresh(L.face, 'faceVid', 400) ? L.face : null);
     const hands = [];
@@ -801,7 +936,7 @@ function frame(now) {
       const dots = document.querySelectorAll('#dots i'); dots[0].classList.toggle('ok', !!tr.pose); dots[1].classList.toggle('ok', tr.hands.length > 0); dots[2].classList.toggle('ok', !!tr.face);
       if (S.pip) drawSkeleton(tr);
       $('hint').classList.toggle('on', !tr.pose && !tr.face);
-      $('dbg').textContent = `${Math.round(fps)}fps · ${tk.delegate} · ${tk.vw}x${tk.vh}\n화면보정 ${enh.info || '-'} · 부드러움 ${(tk.slow).toFixed(2)}\n몸 ${(tk.fps.pose || 0).toFixed(0)} 얼굴 ${(tk.fps.face || 0).toFixed(0)}+${(tk.fps.faceVid || 0).toFixed(0)} 손 ${(tk.fps.handL || 0).toFixed(0)}/${(tk.fps.handR || 0).toFixed(0)}+${(tk.fps.hands || 0).toFixed(0)}`;
+      $('dbg').textContent = `${Math.round(fps)}fps · ${tk.worker ? '워커' : '메인'} · ${tk.delegate} · ${tk.vw}x${tk.vh} · 지연 ${Math.round(tk.lat || 0)}ms\n화면보정 ${enh.info || '-'} · 부드러움 ${(tk.slow).toFixed(2)}\n몸 ${(tk.fps.pose || 0).toFixed(0)} 얼굴 ${(tk.fps.face || 0).toFixed(0)}+${(tk.fps.faceVid || 0).toFixed(0)} 손 ${(tk.fps.handL || 0).toFixed(0)}/${(tk.fps.handR || 0).toFixed(0)}+${(tk.fps.hands || 0).toFixed(0)}`;
     }
   }
 }

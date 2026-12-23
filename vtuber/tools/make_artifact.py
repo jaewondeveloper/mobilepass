@@ -35,6 +35,7 @@ s = s[:a] + '''<script type="importmap">
 </script>''' + s[b:]
 rep("from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs'", "from './vendor/mediapipe/vision_bundle.mjs'")
 rep("const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';", "const MP_BASE = './vendor/mediapipe/wasm';")
+rep("const MP_BUNDLE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.cjs';", "const MP_BUNDLE = './vendor/mediapipe/vision_bundle_worker.js';")
 a = s.index("const MP_MODELS = "); b = s.index("const FACE_URL = ")
 b = s.index("\n", b) + 1
 s = s[:a] + """const POSE_URLS = ['./models/pose_full.js'];   // 용량 한도 때문에 가벼운 몸 모델은 뺐다(자동 경량화 2단계는 건너뜀)
@@ -98,3 +99,9 @@ if not os.path.exists(vrm):
     os.makedirs(os.path.dirname(vrm), exist_ok=True)
     urllib.request.urlretrieve('https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm', vrm)
 wrap(vrm, os.path.join(art, 'character.js'))
+
+# 워커용 MediaPipe 번들(.js 확장자: 아티팩트는 알 수 없는 확장자를 일반 스크립트로 주지 않을 수 있어서 .js 로 둔다)
+import shutil
+os.makedirs(os.path.join(art, 'vendor', 'mediapipe'), exist_ok=True)
+shutil.copy(os.path.join(root, 'vendor', 'mediapipe', 'vision_bundle_worker.js'), os.path.join(art, 'vendor', 'mediapipe', 'vision_bundle_worker.js'))
+print('   vendor/mediapipe/vision_bundle_worker.js')
