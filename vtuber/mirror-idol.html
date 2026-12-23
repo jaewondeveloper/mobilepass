@@ -51,6 +51,10 @@
   /* 내 모습 미리보기 */
   #pip { position: fixed; left: 20px; bottom: 20px; width: min(22vw, 220px); aspect-ratio: 4/3; border-radius: 18px; overflow: hidden; background: #000; z-index: 4; box-shadow: 0 10px 30px rgba(130,30,80,.28); }
   #pip.hide { display: none; }
+  #pip { cursor: crosshair; touch-action: none; }
+  #pip.split { left: 0; top: 0; bottom: auto; width: 50vw; height: 100vh; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+  #pip.split video, #pip.split canvas { object-fit: contain; }
+  body.split #c { left: 50%; width: 50%; }
   #pip video, #pip canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   #pip.mir video, #pip.mir canvas { transform: scaleX(-1); }
   #dots { position: absolute; left: 10px; top: 10px; display: flex; gap: 5px; z-index: 2; }
@@ -82,7 +86,8 @@
 
 <div id="dock">
   <button class="ib" id="bMirror" data-tip="거울 모드"><svg viewBox="0 0 24 24"><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="M4 12H2"/><path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z"/><path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z"/></svg></button>
-  <button class="ib" id="bPip" data-tip="내 모습"><svg viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
+  <button class="ib hidden" id="bAuto" data-tip="가운데 사람으로 자동"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M12 2v3"/><path d="M12 19v3"/><circle cx="12" cy="12" r="7"/></svg></button>
+  <button class="ib" id="bPip" data-tip="내 모습: 작게"><svg viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
   <button class="ib off hidden" id="bDetail" data-tip="표정 인식 켜기 (느려질 수 있어요)"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
   <button class="ib" id="bCal" data-tip="정면 맞추기"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg></button>
   <button class="ib hidden" id="bCam" data-tip="카메라 바꾸기"><svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg></button>
@@ -154,7 +159,7 @@ function updateVrm(vrm, dt) {
   if (vrm.nodeConstraintManager) vrm.nodeConstraintManager.update();
   if (vrm.materials) vrm.materials.forEach((m) => { if (m.update) m.update(dt); });
 }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(2.1e6 / (w * h))) * S.prMul)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { const w = $('c').clientWidth || innerWidth, h = $('c').clientHeight || innerHeight; renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(2.1e6 / (w * h))) * S.prMul)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
 // ───────────────────────── 캐릭터(VRM) ─────────────────────────
@@ -791,6 +796,10 @@ function trackStep(now) {
 function consume(kind, r, now, R) {
   const t = now / 1000;
   if (kind === 'pose') {
+    if (tk.focusX != null && r.landmarks?.length) {   // 사람을 눌러 골랐다면, 누른 위치에서 멀리 떨어진 사람(옆 사람이 띠 가장자리에 걸린 경우)은 무시한다
+      const ok = r.landmarks.filter((L) => { const o = personInfo(L, 0); return o.size > 0 && Math.abs(o.c.x - tk.focusX) < Math.max(0.2, tk.crop.w * 0.45); });
+      r = { ...r, landmarks: ok, worldLandmarks: r.worldLandmarks.filter((_, i) => ok.includes(r.landmarks[i])) };
+    }
     if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
       { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.8, 1)) - tk.slow) * 0.1; }
       tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.6, 18, true, 6), world: filterLms('pw', r.worldLandmarks[k], t, 2.2, 14, true, 6), t: now }; }
@@ -906,17 +915,20 @@ async function addBody2() {   // 몸 인식 워커를 하나 더: 카메라 프�
   if (rb.failed.includes('pose')) { w.terminate(); return; }
   W.body2 = w; W.busy.body2 = false; tk.ts.pose2 = 0;
 }
+const FOCUS_W = 0.42;   // 사람을 눌러 고른 뒤 보는 띠 폭(옆 사람이 덜 섞이게 더 좁게)
 const CENTER_W = 0.56;   // 처음 찾을 때 가운데 몇 %만 볼지(화면 가로 기준)
 // 보는 띠는 따라 하는 사람을 따라 움직이고, 팔다리를 벌리면 몸 폭에 맞춰 넓어진다. 사람을 놓치고 1.2초가 지나면 다시 가운데로 돌아간다.
 // 띠를 매 프레임 옮기면 AI 의 추적(이전 프레임 위치 기억)이 어긋나므로, 사람이 띠 가장자리 쪽으로 가거나 몸이 넓어질 때만 한 번에 옮긴다.
 tk.crop = { c: 0.5, w: CENTER_W };
 function updateCrop(now) {
-  const C = tk.crop, wh = tk.who;
+  const C = tk.crop, wh = tk.who, base = tk.focusX != null ? FOCUS_W : CENTER_W;
   if (wh && now - wh.t < 1200 && wh.w) {
-    const need = clamp(wh.w * 1.7, CENTER_W, 1);
-    if (need > C.w) C.w = need; else if (need < C.w * 0.7) C.w = Math.max(CENTER_W, need * 1.15);
+    const need = clamp(wh.w * 1.7, base, 1);
+    if (need > C.w) C.w = need; else if (need < C.w * 0.7) C.w = Math.max(base, need * 1.15);
     if (Math.abs(wh.c.x - C.c) > C.w * 0.18) C.c = wh.c.x;
-  } else { C.c = 0.5; C.w = CENTER_W; }
+    if (tk.focusX != null) tk.focusX = wh.c.x;   // 누른 사람이 움직이면 위치를 따라간다(놓치면 마지막 위치에서 다시 찾는다)
+  } else if (tk.focusX != null) { C.c = tk.focusX; C.w = Math.max(base, Math.min(C.w, 0.6)); }
+  else { C.c = 0.5; C.w = CENTER_W; }
   C.c = clamp(C.c, C.w / 2, 1 - C.w / 2); return C;
 }
 const KEY_OF = { pose: 'pose', face: 'faceImg', faceVid: 'faceVid', handL: 'handImg', handR: 'handImg', hands: 'handVid' };
@@ -989,6 +1001,8 @@ function drawSkeleton(tr) {
   const W = skel.width, Hh = skel.height; sctx.clearRect(0, 0, W, Hh); sctx.lineWidth = 2.5; sctx.lineCap = 'round';
   if (tr.pose) { sctx.strokeStyle = '#ffe08a'; const p = tr.pose.norm; for (const [a, b] of POSE_LINES) { if ((p[a].visibility ?? 1) < 0.4 || (p[b].visibility ?? 1) < 0.4) continue; sctx.beginPath(); sctx.moveTo(p[a].x * W, p[a].y * Hh); sctx.lineTo(p[b].x * W, p[b].y * Hh); sctx.stroke(); } }
   sctx.strokeStyle = '#7dffb0'; for (const hd of tr.hands) for (const [a, b] of HAND_LINES) { sctx.beginPath(); sctx.moveTo(hd.norm[a].x * W, hd.norm[a].y * Hh); sctx.lineTo(hd.norm[b].x * W, hd.norm[b].y * Hh); sctx.stroke(); }
+  if (tk.worker && tk.crop) { const C = tk.crop; sctx.save(); sctx.strokeStyle = tk.focusX != null ? '#ff6fa8' : 'rgba(255,255,255,.55)'; sctx.lineWidth = tk.focusX != null ? 3 : 1.5; sctx.setLineDash([8, 6]); sctx.strokeRect((C.c - C.w / 2) * W + 1, 1, C.w * W - 2, Hh - 2); sctx.restore(); }   // 지금 보고 있는 영역(눌러 고르면 분홍색)
+  if (tk.mark && performance.now() - tk.mark.t < 1200) { const k = (performance.now() - tk.mark.t) / 1200; sctx.save(); sctx.strokeStyle = `rgba(255,255,255,${1 - k})`; sctx.lineWidth = 3; sctx.beginPath(); sctx.arc(tk.mark.x * W, tk.mark.y * Hh, 10 + 30 * k, 0, Math.PI * 2); sctx.stroke(); sctx.restore(); }
   if (tr.face?.norm) { sctx.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < tr.face.norm.length; i += 5) { const q = tr.face.norm[i]; sctx.fillRect(q.x * W - 1, q.y * Hh - 1, 2, 2); } }
 }
 
@@ -1041,7 +1055,29 @@ function frame(now) {
 // ───────────────────────── 버튼 ─────────────────────────
 const setMirror = (v) => { S.mirror = v; $('bMirror').classList.toggle('off', !v); $('bMirror').dataset.tip = v ? '거울 모드' : '따라하기 모드'; $('pip').classList.toggle('mir', v); };
 $('bMirror').onclick = () => { setMirror(!S.mirror); toast(S.mirror ? '거울 모드' : '따라하기 모드'); };
-$('bPip').onclick = () => { S.pip = !S.pip; $('bPip').classList.toggle('off', !S.pip); $('pip').classList.toggle('hide', !S.pip || S.mode !== 'camera'); };
+// 카메라 화면 보기: 작게(왼쪽 아래) → 반반(왼쪽 절반 카메라·오른쪽 절반 캐릭터) → 끔
+S.view = 'small';
+function updatePip() {
+  const show = S.view !== 'off' && S.mode === 'camera'; S.pip = S.view !== 'off';
+  $('pip').classList.toggle('hide', !show); $('pip').classList.toggle('split', show && S.view === 'split'); document.body.classList.toggle('split', show && S.view === 'split'); resize();
+  $('bPip').classList.toggle('off', S.view === 'off'); $('bPip').dataset.tip = { small: '내 모습: 작게 (누르면 반반)', split: '내 모습: 반반 (누르면 끔)', off: '내 모습: 끔 (누르면 작게)' }[S.view];
+}
+$('bPip').onclick = () => { S.view = { small: 'split', split: 'off', off: 'small' }[S.view]; updatePip(); };
+// 카메라 화면에서 사람을 누르면(마우스·터치) 그 사람을 따라 한다
+function pipToVideo(ev) {
+  const r = $('pip').getBoundingClientRect(), vw = tk.vw || 640, vh = tk.vh || 480, split = S.view === 'split';
+  const sc = split ? Math.min(r.width / vw, r.height / vh) : Math.max(r.width / vw, r.height / vh), cw = vw * sc, ch = vh * sc, ox = (r.width - cw) / 2, oy = (r.height - ch) / 2;
+  let x = (ev.clientX - r.left - ox) / cw; const y = (ev.clientY - r.top - oy) / ch; if (S.mirror) x = 1 - x;
+  return (x < 0 || x > 1 || y < 0 || y > 1) ? null : { x, y };
+}
+function focusAt(x, y) {
+  if (!tk.worker) { toast('이 기기에서는 사람 선택을 지원하지 않아요'); return; }
+  tk.focusX = x; tk.focusY = y; tk.who = null; tk.swT = 0; tk.filt = {}; tk.latest.pose = null; tk.latest.face = tk.latest.faceCrop = tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null };
+  S.baseY = undefined; S.swap = false; S.yawA = undefined; S.lastTorso = null; tk.crop.c = x; tk.crop.w = FOCUS_W; tk.mark = { x, y, t: performance.now() }; tk.poseT0 = performance.now();
+  $('bAuto').classList.remove('hidden'); toast('이 사람을 따라 해요');
+}
+$('pip').addEventListener('pointerdown', (ev) => { const p = pipToVideo(ev); if (p) { ev.preventDefault(); focusAt(p.x, p.y); } });
+$('bAuto').onclick = () => { tk.focusX = null; tk.who = null; tk.filt = {}; tk.crop.c = 0.5; tk.crop.w = CENTER_W; S.swap = false; S.yawA = undefined; S.lastTorso = null; $('bAuto').classList.add('hidden'); toast('가운데 사람을 자동으로 따라 해요'); };
 $('bCal').onclick = () => { calQ.copy(rawHeadQ).invert(); cal.done = true; if (S.lastAlpha !== undefined) { S.camPitch = S.lastAlpha; S.pitchInit = true; } toast('정면으로 맞췄어요'); };
 $('bDetail').onclick = async () => {   // 표정 인식 켜기/끄기(손가락은 기본으로 항상 켜짐)
   const btn = $('bDetail');
@@ -1072,7 +1108,7 @@ go.onclick = async () => {
   if (!S.ready || tk.initError) return;
   go.disabled = true; go.textContent = '카메라 연결 중…'; msg.textContent = '';
   try {
-    await startCamera(); S.mode = 'camera'; $('pip').classList.toggle('hide', !S.pip);
+    await startCamera(); S.mode = 'camera'; updatePip();
     $('start').classList.add('hidden'); toast('손을 흔들어 보세요');
   } catch (e) {
     console.error(e);
