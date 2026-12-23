@@ -592,7 +592,7 @@ async function initLegacy() {   // 워커를 못 쓰는 환경용 대체 경로(
     }
     return null;
   };
-  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });   // 큰 관절만(얼굴·손 모델은 만들지 않음)
+  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });   // 큰 관절만(얼굴·손 모델은 만들지 않음)
   if (!tk.m.pose) throw new Error('몸 인식 모델을 만들지 못했어요');
   tk.ready = true;
 }
@@ -618,7 +618,7 @@ const POSE_KEYS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
 function personInfo(lm, i) {
   let x0 = 9, x1 = -9, y0 = 9, y1 = -9, n = 0, sx = 0, sy = 0;
   for (const k of POSE_KEYS) { const p = lm[k]; if ((p.visibility ?? 1) < 0.4) continue; n++; sx += p.x; sy += p.y; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-  return { i, n, size: n < 3 ? 0 : Math.hypot((x1 - x0) * tk.vw, (y1 - y0) * tk.vh), c: n ? { x: sx / n, y: sy / n } : { x: 0.5, y: 0.5 } };
+  return { i, n, w: n ? x1 - x0 : 0, size: n < 3 ? 0 : Math.hypot((x1 - x0) * tk.vw, (y1 - y0) * tk.vh), c: n ? { x: sx / n, y: sy / n } : { x: 0.5, y: 0.5 } };
 }
 // 여러 명일 때 누구를 따라 할지: 한 번 정하면 계속 그 사람을 따라간다(지나가는 사람이 끼어들어도 안 뺏김).
 // 처음 고를 때는 "가운데에 가깝고 큰(가까운) 사람"을 우선한다. 다른 사람이 오래(0.8초) 훨씬 더 가운데·앞에 있을 때만 바꾼다.
@@ -639,7 +639,7 @@ function pickPerson(list, now) {
     }
   }
   if (!keep || (prev && dist(best.c, prev.c) >= 0.3)) { tk.swT = 0; tk.filt = {}; tk.latest.faceCrop = null; tk.latest.face = null; tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null }; S.baseY = undefined; S.swap = false; S.yawA = undefined; S.lastTorso = null; }   // 사람이 바뀌면 필터·이전 결과 초기화
-  tk.who = { c: best.c, t: now, size: best.size }; return best.i;
+  tk.who = { c: best.c, t: now, size: best.size, w: best.w }; return best.i;
 }
 
 // 필터 도우미
@@ -846,7 +846,7 @@ const makeWorker = () => new Worker(URL.createObjectURL(new Blob([workerSource(n
 async function initWorkers() {   // 기본: 몸 인식 워커 하나(가벼운 모델, 한 명)
   if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') throw new Error('이 브라우저는 워커 인식을 지원하지 않아요');
   W.body = makeWorker();
-  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 3, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
+  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
   const rb = await sendInit(W.body, bodyModels);
   if (rb.failed.includes('pose')) throw new Error('몸 인식 모델을 만들지 못했어요');
   tk.delegate = rb.used.pose || '?'; tk.worker = true;
@@ -867,6 +867,19 @@ async function enableDetail() {   // 상세 인식(손가락·표정)용 워커:
   for (const k of ['faceImg', 'faceVid', 'handImg', 'handVid']) W.avail[k] = !rd.failed.includes(k);
   w.onmessage = (e) => onWorkerMsg('detail', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message); W.detail = w;
 }
+const CENTER_W = 0.56;   // 처음 찾을 때 가운데 몇 %만 볼지(화면 가로 기준)
+// 보는 띠는 따라 하는 사람을 따라 움직이고, 팔다리를 벌리면 몸 폭에 맞춰 넓어진다. 사람을 놓치고 1.2초가 지나면 다시 가운데로 돌아간다.
+// 띠를 매 프레임 옮기면 AI 의 추적(이전 프레임 위치 기억)이 어긋나므로, 사람이 띠 가장자리 쪽으로 가거나 몸이 넓어질 때만 한 번에 옮긴다.
+tk.crop = { c: 0.5, w: CENTER_W };
+function updateCrop(now) {
+  const C = tk.crop, wh = tk.who;
+  if (wh && now - wh.t < 1200 && wh.w) {
+    const need = clamp(wh.w * 1.7, CENTER_W, 1);
+    if (need > C.w) C.w = need; else if (need < C.w * 0.7) C.w = Math.max(CENTER_W, need * 1.15);
+    if (Math.abs(wh.c.x - C.c) > C.w * 0.18) C.c = wh.c.x;
+  } else { C.c = 0.5; C.w = CENTER_W; }
+  C.c = clamp(C.c, C.w / 2, 1 - C.w / 2); return C;
+}
 const KEY_OF = { pose: 'pose', face: 'faceImg', faceVid: 'faceVid', handL: 'handImg', handR: 'handImg', hands: 'handVid' };
 const bmp = (source, w, h) => createImageBitmap(source, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }).catch(() => createImageBitmap(source));
 function onVideoFrame(now) {   // 새 카메라 프레임이 올 때마다
@@ -882,8 +895,10 @@ function kick(now) {   // 일할 수 있는 워커가 놀고 있으면 최신 �
 }
 function dispatchBody(now) {
   W.busy.body = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, ts = Math.max((tk.ts.pose || 0) + 1, Math.round(now)); tk.ts.pose = ts;
-  const w = Math.min(384, tk.vw), h = Math.round(w * tk.vh / tk.vw);   // 몸 모델 입력은 256px 이라 이 정도면 충분(전달·변환이 가벼워짐)
-  bmp(src(), w, h).then((b) => { W.meta.set(id, { kind: 'pose', t0: now }); W.body.postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy.body = false; });
+  // 화면 가운데 세로 띠만 AI 에 넘긴다: 옆에 서 있거나 지나가는 사람은 아예 보지 않고, 한 명만 찾으니 더 빠르다
+  const CR = updateCrop(now), cwF = CR.w, cw = Math.round(tk.vw * cwF), sx = Math.round(clamp(CR.c - cwF / 2, 0, 1 - cwF) * tk.vw), sh = Math.min(384, tk.vh), sw = Math.round(sh * cw / tk.vh);
+  createImageBitmap(src(), sx, 0, cw, tk.vh, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'medium' }).catch(() => createImageBitmap(src(), sx, 0, cw, tk.vh))
+    .then((b) => { W.meta.set(id, { kind: 'pose', t0: now, cx: sx / tk.vw, cs: cw / tk.vw }); W.body.postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy.body = false; });
 }
 function dispatchDetail(now) {
   if (!S.detail || !W.detail) return;
@@ -907,7 +922,9 @@ function onWorkerMsg(role, m) {
   if (m.type === 'err') { W.busy[role] = false; W.meta.delete(m.id); if (W.errs++ < 3) console.warn('인식 오류', m.msg); kick(performance.now()); return; }
   if (m.type !== 'res') return;
   const meta = W.meta.get(m.id); W.meta.delete(m.id); W.busy[role] = false; if (!meta) return;
-  const now = performance.now(), m0 = now; let r = m.r; if (tk.hook) r = tk.hook(meta.kind, r) || r;
+  const now = performance.now(), m0 = now; let r = m.r;
+  if (meta.kind === 'pose' && meta.cs && r.landmarks) for (const L of r.landmarks) for (const p of L) p.x = meta.cx + p.x * meta.cs;   // 가운데 띠 좌표 → 전체 화면 좌표
+  if (tk.hook) r = tk.hook(meta.kind, r) || r;
   try { consume(meta.kind, r, now, meta.R); } catch (e) { if (!tk.warned) { console.warn('추적 오류', meta.kind, e); tk.warned = true; } }
   tk.cnt[meta.kind] = (tk.cnt[meta.kind] || 0) + 1; tk.cost[meta.kind] = m.ms; tk.lat = (tk.lat || 0) * 0.9 + (now - meta.t0) * 0.1;   // lat: 프레임을 보낸 뒤 결과가 돌아오기까지 지연(ms)
   if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k of Object.keys(tk.cnt)) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
