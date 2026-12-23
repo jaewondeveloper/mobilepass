@@ -133,7 +133,7 @@ const S = { detail: false, prMul: 1, mirror: true, pip: true, mode: 'idle', rig:
 function toast(text, ms = 1600) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
 
 // ───────────────────────── 장면: 핑크 단색 배경 ─────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xff8fb8);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
 scene.add(new THREE.HemisphereLight(0xffffff, 0xffd0e2, 0.95));
@@ -238,7 +238,7 @@ function rigQ(node, rig) { if (!node || node === rig.vrm.scene) return _I; let q
 const parentRigQ = (node, rig) => rigQ(node.parent, rig);
 const toRig = (v, rig) => v.applyQuaternion(rig.Si);
 // 현재 자세와 목표 자세의 차이가 클수록(= 빠르게 움직일수록) 최대 6배 빠르게 따라간다
-function sl(node, q, k, dt) { node.quaternion.slerp(q, 1 - Math.exp(-k * (1 + 5 * smooth(0.04, 0.7, node.quaternion.angleTo(q))) * dt)); RQ.delete(node); }
+function sl(node, q, k, dt) { node.quaternion.slerp(q, 1 - Math.exp(-k * (1 + 8 * smooth(0.04, 0.6, node.quaternion.angleTo(q))) * dt)); RQ.delete(node); }
 function setBone(rig, name, qRig, k, dt, maxAng) {
   const node = rig.nodes[name]; if (!node) return;
   const local = parentRigQ(node, rig).clone().invert().multiply(qRig);
@@ -578,7 +578,7 @@ class OneEuro {
     this.x += a(this.minCut + this.beta * Math.abs(this.dx)) * (x - this.x); this.t = t; return this.x;
   }
 }
-const mkF = (n, c, b) => Array.from({ length: n }, () => new OneEuro(c, b));
+const mkF = (n, c, b, d = 1) => Array.from({ length: n }, () => new OneEuro(c, b, d));
 const video = $('cam');
 const tk = { m: {}, latest: { pose: null, hands: null, face: null, handCrop: { L: null, R: null }, faceCrop: null }, last: {}, ts: {}, cost: { pose: 14, face: 10, handL: 8, handR: 8, hands: 10, faceVid: 10 }, fps: {}, cnt: {}, t0: performance.now(), ready: false, on: false, vt: -1, delegate: '?', vw: 640, vh: 480, filt: {}, slow: 1, worker: false };
 const crop = document.createElement('canvas'); crop.width = crop.height = 256; const cctx = crop.getContext('2d');
@@ -632,9 +632,9 @@ function pickPerson(list, now) {
 }
 
 // 필터 도우미
-function filterLms(key, lms, t, c, b, withVis = true) {
+function filterLms(key, lms, t, c, b, withVis = true, d = 1) {
   let F = tk.filt[key];
-  if (!F || t - F.t > 0.6 || F.n !== lms.length) F = tk.filt[key] = { t, n: lms.length, x: mkF(lms.length, c, b), y: mkF(lms.length, c, b), z: mkF(lms.length, c, b), v: new Array(lms.length).fill(null) };
+  if (!F || t - F.t > 0.6 || F.n !== lms.length) F = tk.filt[key] = { t, n: lms.length, x: mkF(lms.length, c, b, d), y: mkF(lms.length, c, b, d), z: mkF(lms.length, c, b, d), v: new Array(lms.length).fill(null) };
   F.t = t;
   const sl = tk.slow ?? 1; if (sl < 0.999 || F.sl !== sl) { F.sl = sl; for (let i = 0; i < lms.length; i++) F.x[i].minCut = F.y[i].minCut = F.z[i].minCut = c * sl; }
   return lms.map((p, i) => ({ x: F.x[i].filter(p.x, t), y: F.y[i].filter(p.y, t), z: F.z[i].filter(p.z, t), visibility: withVis ? (F.v[i] = F.v[i] === null ? (p.visibility ?? 1) : F.v[i] + 0.6 * ((p.visibility ?? 1) - F.v[i])) : undefined }));
@@ -747,8 +747,8 @@ function consume(kind, r, now, R) {
   const t = now / 1000;
   if (kind === 'pose') {
     if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
-      { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.65, 1)) - tk.slow) * 0.1; }
-      tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.4, 14), world: filterLms('pw', r.worldLandmarks[k], t, 2.0, 10), t: now }; }
+      { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.8, 1)) - tk.slow) * 0.1; }
+      tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.6, 18, true, 6), world: filterLms('pw', r.worldLandmarks[k], t, 2.2, 14, true, 6), t: now }; }
     else if (tk.latest.pose && now - tk.latest.pose.t > 1000) tk.latest.pose = null;
   } else if (kind === 'face') {
     const f = faceResult(r, t, mapper(R)); if (f) tk.latest.faceCrop = f;
@@ -835,7 +835,7 @@ const makeWorker = () => new Worker(URL.createObjectURL(new Blob([workerSource(n
 async function initWorkers() {   // 기본: 몸 인식 워커 하나(가벼운 모델, 한 명)
   if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') throw new Error('이 브라우저는 워커 인식을 지원하지 않아요');
   W.body = makeWorker();
-  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, sources: await modelSources(POSE_URLS) }];
+  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
   const rb = await sendInit(W.body, bodyModels);
   if (rb.failed.includes('pose')) throw new Error('몸 인식 모델을 만들지 못했어요');
   tk.delegate = rb.used.pose || '?'; tk.worker = true;
@@ -871,7 +871,7 @@ function kick(now) {   // 일할 수 있는 워커가 놀고 있으면 최신 �
 }
 function dispatchBody(now) {
   W.busy.body = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, ts = Math.max((tk.ts.pose || 0) + 1, Math.round(now)); tk.ts.pose = ts;
-  const w = Math.min(512, tk.vw), h = Math.round(w * tk.vh / tk.vw);
+  const w = Math.min(384, tk.vw), h = Math.round(w * tk.vh / tk.vw);   // 몸 모델 입력은 256px 이라 이 정도면 충분(전달·변환이 가벼워짐)
   bmp(src(), w, h).then((b) => { W.meta.set(id, { kind: 'pose', t0: now }); W.body.postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy.body = false; });
 }
 function dispatchDetail(now) {
