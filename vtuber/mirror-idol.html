@@ -257,8 +257,10 @@ function aimBone(rig, name, dirRig, k, dt, twist = 0, maxAng) {
 const REST_ARM = { left: V(0.22, -1, 0.05).normalize(), right: V(-0.22, -1, 0.05).normalize() };
 const REST_FORE = { left: V(0.08, -1, 0.35).normalize(), right: V(-0.08, -1, 0.35).normalize() };
 const LM = { L: { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 }, R: { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 } };
-const personSide = (av) => (S.mirror ? (av === 'left' ? 'R' : 'L') : (av === 'left' ? 'L' : 'R'));
-const avatarSide = (p) => (S.mirror ? (p === 'L' ? 'right' : 'left') : (p === 'L' ? 'left' : 'right'));
+// S.swap: 몸을 돌리면 AI 가 왼쪽/오른쪽 점을 서로 바꿔 부르는 일이 있다(옆모습·뒷모습). 그럴 때는 좌우를 뒤집어서 읽는다.
+const flipLR = (x) => (S.swap ? (x === 'L' ? 'R' : 'L') : x);
+const personSide = (av) => flipLR(S.mirror ? (av === 'left' ? 'R' : 'L') : (av === 'left' ? 'L' : 'R'));
+const avatarSide = (p) => { p = flipLR(p); return S.mirror ? (p === 'L' ? 'right' : 'left') : (p === 'L' ? 'left' : 'right'); };
 // 추적 좌표(MediaPipe: x 오른쪽, y 아래, z 멀어짐) → 월드(+z 가 화면 쪽). 거울이면 x 반전.
 const Tv = (x, y, z) => (S.mirror ? V(-x, -y, -z) : V(x, -y, -z));
 
@@ -306,10 +308,30 @@ function solve(dt, tr) {
 
   // ── 몸통 ──
   let up = V(0, 1, 0), hipR = V(1, 0, 0), shR = V(1, 0, 0);
-  if (pose && Math.min(vraw(11), vraw(12), vraw(23), vraw(24)) > 0.4) {
+  const torsoOk = pose && Math.min(vraw(11), vraw(12), vraw(23), vraw(24)) > 0.2;   // 옆으로 돌면 먼 쪽 어깨가 흐려져도 계속 읽는다
+  if (torsoOk) {
+    // ── 360° 회전: 좌우가 바뀌어 읽히는지 확인 ──
+    if (pose.t !== S.yawT) {
+      S.yawT = pose.t;
+      const swPx2 = Math.hypot((N[11].x - N[12].x) * tr.vw, (N[11].y - N[12].y) * tr.vh);
+      const aOf = () => { const a1 = personSide('left'), a2 = personSide('right'), r = D(LM[a2].sh, LM[a1].sh); return Math.atan2(r.z, r.x); };
+      const wrapA = (x) => { while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+      let a = aOf();
+      // (1) 이어짐: 한 번에 110° 넘게 확 바뀌면 사람이 돈 게 아니라 좌우가 바뀐 것
+      if (S.yawA !== undefined && swPx2 > 18 && Math.abs(wrapA(a - S.yawA)) > 1.9) { S.swap = !S.swap; a = aOf(); S.cueN = 0; }
+      // (2) 얼굴이 보이는지: 코·눈이 안 보이면 등을 보이고 있는 것. 몸 방향 계산이 앞이라고 하면 좌우가 바뀐 것
+      const faceV = Math.max(vraw(0), vraw(2), vraw(5)), nose = vraw(0), front = Math.cos(a) > 0;
+      const seenBack = faceV < 0.2 && swPx2 > 35, seenFront = nose > 0.7;
+      if (Math.abs(Math.cos(a)) > 0.4 && ((seenBack && front) || (seenFront && !front))) S.cueN = (S.cueN || 0) + 1; else S.cueN = Math.max(0, (S.cueN || 0) - 2);
+      if (S.cueN >= 12) { S.swap = !S.swap; a = aOf(); S.cueN = 0; }
+      S.yawA = a; S.torsoT = performance.now();
+    }
     const avL = personSide('left'), avR = personSide('right');
     up = D(23, 11).add(D(24, 12)).normalize(); if (up.y < 0.4) up = V(0, 1, 0);
     hipR = D(LM[avR].hip, LM[avL].hip).normalize(); shR = D(LM[avR].sh, LM[avL].sh).normalize();
+    S.lastTorso = { up: up.clone(), hipR: hipR.clone(), shR: shR.clone() };
+  } else if (S.lastTorso && performance.now() - (S.torsoT || 0) < 1500) {   // 잠깐 안 보이면 마지막 방향 유지(정면으로 확 돌아오지 않게)
+    up = S.lastTorso.up.clone(); hipR = S.lastTorso.hipR.clone(); shR = S.lastTorso.shR.clone();
   } else up.set(Math.sin(idle.t * 0.7) * 0.02, 1, 0).normalize();
   const mk = (r, u) => basisQ2(r.clone().addScaledVector(u, -r.dot(u)).normalize(), u);
   const toRigQ = (q) => rig.Si.clone().multiply(q).multiply(rig.Sq);
