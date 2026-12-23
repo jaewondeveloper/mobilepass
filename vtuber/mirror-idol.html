@@ -145,6 +145,14 @@ const shadow = (() => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.002; scene.add(m); return m;
 })();
+// VRM.update() 와 같은 일을 하되, 머리카락·옷 흔들림(springBoneManager)은 일부러 갱신하지 않는다 → 머리카락이 고정된다
+function updateVrm(vrm, dt) {
+  vrm.humanoid.update();
+  if (vrm.lookAt) vrm.lookAt.update(dt);
+  if (vrm.expressionManager) vrm.expressionManager.update();
+  if (vrm.nodeConstraintManager) vrm.nodeConstraintManager.update();
+  if (vrm.materials) vrm.materials.forEach((m) => { if (m.update) m.update(dt); });
+}
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
@@ -228,11 +236,13 @@ const RQ = new Map();
 function rigQ(node, rig) { if (!node || node === rig.vrm.scene) return _I; let q = RQ.get(node); if (!q) { q = rigQ(node.parent, rig).clone().multiply(node.quaternion); RQ.set(node, q); } return q; }
 const parentRigQ = (node, rig) => rigQ(node.parent, rig);
 const toRig = (v, rig) => v.applyQuaternion(rig.Si);
+// 현재 자세와 목표 자세의 차이가 클수록(= 빠르게 움직일수록) 최대 6배 빠르게 따라간다
+function sl(node, q, k, dt) { node.quaternion.slerp(q, 1 - Math.exp(-k * (1 + 5 * smooth(0.04, 0.7, node.quaternion.angleTo(q))) * dt)); RQ.delete(node); }
 function setBone(rig, name, qRig, k, dt, maxAng) {
   const node = rig.nodes[name]; if (!node) return;
   const local = parentRigQ(node, rig).clone().invert().multiply(qRig);
   if (maxAng) limitAngle(local, maxAng);
-  node.quaternion.slerp(local, 1 - Math.exp(-k * dt)); RQ.delete(node);
+  sl(node, local, k, dt);
 }
 // 뼈를 dirRig 방향으로(비틀림 없이) 돌리고, twist(라디안)만큼 뼈 자신의 축으로 비튼다
 const _tq = new THREE.Quaternion(), _tw = new THREE.Quaternion();
@@ -241,7 +251,7 @@ function aimBone(rig, name, dirRig, k, dt, twist = 0, maxAng) {
   const local = parentRigQ(node, rig).clone().invert().multiply(_tq.setFromUnitVectors(r, dirRig));
   if (twist) local.multiply(_tw.setFromAxisAngle(r, twist));
   if (maxAng) limitAngle(local, maxAng);
-  node.quaternion.slerp(local, 1 - Math.exp(-k * dt)); RQ.delete(node);
+  sl(node, local, k, dt);
 }
 const REST_ARM = { left: V(0.22, -1, 0.05).normalize(), right: V(-0.22, -1, 0.05).normalize() };
 const REST_FORE = { left: V(0.08, -1, 0.35).normalize(), right: V(-0.08, -1, 0.35).normalize() };
@@ -302,11 +312,11 @@ function solve(dt, tr) {
   } else up.set(Math.sin(idle.t * 0.7) * 0.02, 1, 0).normalize();
   const mk = (r, u) => basisQ2(r.clone().addScaledVector(u, -r.dot(u)).normalize(), u);
   const toRigQ = (q) => rig.Si.clone().multiply(q).multiply(rig.Sq);
-  const qHipR = limitAngle(toRigQ(mk(hipR, up)), 1.2), qShR = toRigQ(mk(shR, up));
-  hips.quaternion.slerp(qHipR, 1 - Math.exp(-12 * dt));
+  const qShW = mk(shR, up), qHipR = toRigQ(mk(hipR, up)), qShR = toRigQ(qShW);   // 몸통 방향 제한 없음 → 뒤로 완전히 돌 수 있다
+  sl(hips, qHipR, 14, dt);
   const half = limitAngle(new THREE.Quaternion().slerp(hips.quaternion.clone().invert().multiply(qShR), 0.5), 0.55);   // 허리 비틀림 한계
-  for (const nm of ['spine', 'chest']) if (rig.nodes[nm]) rig.nodes[nm].quaternion.slerp(half, 1 - Math.exp(-12 * dt));
-  if (rig.nodes.upperChest) rig.nodes.upperChest.quaternion.slerp(_I, 1 - Math.exp(-12 * dt));
+  for (const nm of ['spine', 'chest']) if (rig.nodes[nm]) sl(rig.nodes[nm], half, 14, dt);
+  if (rig.nodes.upperChest) sl(rig.nodes.upperChest, _I, 14, dt);
   const bodyFwd = new THREE.Vector3().crossVectors(hipR, up).normalize();   // 몸 앞쪽(무릎이 반대로 꺾이지 않게 하는 기준)
 
   // 팔이 몸통·머리를 뚫지 않게: 몸통은 타원 기둥, 머리는 구로 단순화해서 팔꿈치·손이 안쪽에 있으면 바깥으로 밀어낸다(캐릭터 크기에 맞춤)
@@ -327,20 +337,23 @@ function solve(dt, tr) {
   if (N) {
     const nx = (N[11].x + N[12].x) / 2, ny = (N[11].y + N[12].y) / 2;
     if (S.baseY === undefined) S.baseY = ny; S.baseY += (ny - S.baseY) * Math.min(1, dt * 0.5);
-    S.px = damp(S.px || 0, (S.mirror ? -1 : 1) * clamp(nx - 0.5, -0.5, 0.5) * 1.6, 8, dt);
-    S.py = damp(S.py || 0, clamp(-(ny - S.baseY) * 1.4, -0.4, 0.35), 10, dt);
-  } else { S.px = damp(S.px || 0, 0, 3, dt); S.py = damp(S.py || 0, 0, 3, dt); }
-  hips.position.copy(rig.hipsRest).add(R(V(S.px, S.py + breathe * 0.004, 0)));
+    S.px = damp(S.px || 0, (S.mirror ? -1 : 1) * clamp(nx - 0.5, -0.5, 0.5) * 2.2, 12, dt);
+    S.py = damp(S.py || 0, clamp(-(ny - S.baseY) * 1.4, -0.4, 0.35), 12, dt);
+    // 앞뒤: 어깨 폭이 화면에서 커지면(가까워지면) 캐릭터도 화면 쪽으로, 작아지면 뒤로. 몸이 옆을 보고 있어도 비율은 변하지 않는다(화면 폭 ÷ 실제 폭)
+    if (pxPerM) { if (!S.baseSc) S.baseSc = pxPerM; S.baseSc += (pxPerM - S.baseSc) * Math.min(1, dt * 0.25); S.pz = damp(S.pz || 0, clamp((pxPerM / S.baseSc - 1) * 1.1, -0.9, 0.9), 8, dt); }
+  } else { S.px = damp(S.px || 0, 0, 3, dt); S.py = damp(S.py || 0, 0, 3, dt); S.pz = damp(S.pz || 0, 0, 3, dt); }
+  hips.position.copy(rig.hipsRest).add(R(V(S.px, S.py + breathe * 0.004, S.pz || 0)));
 
   // ── 팔 · 다리 ──
   const DOWN = V(0, -1, 0);
   for (const side of ['left', 'right']) {
     const n = sideNames(side), I = LM[personSide(side)], C = rig.conf;
     const cs = (a, b, f = vraw) => (pose ? smooth(0.12, 0.4, Math.min(f(a), f(b))) : 0);   // 화질이 나빠 '보임' 값이 낮아도 따라 한다
-    C['arm' + side] = damp(C['arm' + side], cs(I.sh, I.el), 10, dt); C['fore' + side] = damp(C['fore' + side], cs(I.el, I.wr), 10, dt);
+    const dc = (cur, tgt, up, down) => damp(cur, tgt, tgt > cur ? up : down, dt);   // 올라갈 땐 빠르게, 내려갈 땐 천천히
+    C['arm' + side] = dc(C['arm' + side], cs(I.sh, I.el), 18, 5); C['fore' + side] = dc(C['fore' + side], cs(I.el, I.wr), 18, 5);
     // 다리는 보이는 만큼만: 허벅지(엉덩이-무릎), 정강이(무릎-발목), 발(뒤꿈치-발끝)을 따로 신뢰도 계산
-    C['thigh' + side] = damp(C['thigh' + side], cs(I.hip, I.kn, vis), 8, dt); C['shin' + side] = damp(C['shin' + side], cs(I.kn, I.an, vis), 8, dt);
-    C['foot' + side] = damp(C['foot' + side], cs(I.heel, I.toe, vis) * C['shin' + side], 8, dt);
+    C['thigh' + side] = dc(C['thigh' + side], cs(I.hip, I.kn, vis), 14, 4); C['shin' + side] = dc(C['shin' + side], cs(I.kn, I.an, vis), 14, 4);
+    C['foot' + side] = dc(C['foot' + side], cs(I.heel, I.toe, vis) * C['shin' + side], 14, 4);
 
     // 팔
     let upT = pose ? D(I.sh, I.el).normalize() : REST_ARM[side].clone(), foT = pose ? D(I.el, I.wr).normalize() : REST_FORE[side].clone();
@@ -362,8 +375,8 @@ function solve(dt, tr) {
       const lift = smooth(-0.1, 0.8, upM.y) * 0.35;
       aimBone(rig, n.shoulder, rig.rest[n.shoulder].clone().lerp(R(upM.clone()), lift).normalize(), 10, dt);
     }
-    aimBone(rig, n.upperArm, R(upM.clone()), 20, dt);
-    aimBone(rig, n.lowerArm, R(foM.clone()), 22, dt, rig.twist[side]);
+    aimBone(rig, n.upperArm, R(upM.clone()), 26, dt);
+    aimBone(rig, n.lowerArm, R(foM.clone()), 28, dt, rig.twist[side]);
 
     // 다리
     const thT = pose ? D(I.hip, I.kn).normalize() : DOWN.clone(); let shT = pose ? D(I.kn, I.an).normalize() : DOWN.clone();
@@ -372,8 +385,8 @@ function solve(dt, tr) {
     const tf = thT.dot(bodyFwd); if (tf < -0.45) thT.addScaledVector(bodyFwd, -0.45 - tf).normalize();   // 다리를 뒤로 너무 젖히지 않음
     const sgn = side === 'left' ? 1 : -1;                                       // 두 다리가 서로 과하게 꼬여 겹치지 않게
     for (const v3 of [thT, shT]) { const lat = v3.dot(hipR) * sgn; if (lat < -0.25) v3.addScaledVector(hipR, sgn * (-0.25 - lat)).normalize(); }
-    aimBone(rig, n.upperLeg, R(DOWN.clone().lerp(thT, C['thigh' + side]).normalize()), 16, dt);
-    aimBone(rig, n.lowerLeg, R(DOWN.clone().lerp(shT, C['shin' + side]).normalize()), 16, dt);
+    aimBone(rig, n.upperLeg, R(DOWN.clone().lerp(thT, C['thigh' + side]).normalize()), 22, dt);
+    aimBone(rig, n.lowerLeg, R(DOWN.clone().lerp(shT, C['shin' + side]).normalize()), 22, dt);
     const toe = pose ? D(I.heel, I.toe) : V(0, 0, 1); toe.y *= 0.8; toe.normalize();
     aimBone(rig, n.foot, R(V(0, -0.25, 1).normalize().lerp(toe, C['foot' + side]).normalize()), 14, dt);
   }
@@ -425,7 +438,7 @@ function solve(dt, tr) {
       setBone(rig, n.hand, Qh, 24, dt, 1.2);                                  // 손목 꺾임 한계
     } else {
       rig.twist[side] = damp(rig.twist[side], 0, 6, dt);
-      if (handNode) { handNode.quaternion.slerp(_I, 1 - Math.exp(-10 * dt)); RQ.delete(handNode); }
+      if (handNode) sl(handNode, _I, 10, dt);
     }
 
     // 손가락(엄지 제외): "관절이 굽혀진 각도"만 읽어서 한 방향으로만 접히게 → 뒤틀리거나 이상하게 꺾이지 않는다
@@ -444,7 +457,7 @@ function solve(dt, tr) {
         const cR = hr.c0.clone().addScaledVector(r, -hr.c0.dot(r)).normalize(), lR = hr.l0.clone().addScaledVector(r, -hr.l0.dot(r)).normalize();
         const cp = Math.cos(i === 0 ? ph : 0), t = th[i];
         const d = r.clone().multiplyScalar(Math.cos(t) * cp).addScaledVector(cR, Math.sin(t) * cp).addScaledVector(lR, i === 0 ? Math.sin(ph) : 0).normalize();
-        node.quaternion.slerp(_tq.setFromUnitVectors(r, d), 1 - Math.exp(-28 * dt)); RQ.delete(node);
+        sl(node, _tq.setFromUnitVectors(r, d), 30, dt);
       });
     }
     // 엄지: 방향을 따라 하되 각도 제한을 둔다
@@ -457,13 +470,13 @@ function solve(dt, tr) {
         const tracked = parentRigQ(node, rig).clone().invert().multiply(new THREE.Quaternion().setFromUnitVectors(rest, hw[f.b].clone().sub(hw[f.a]).normalize()));
         local.slerp(limitAngle(tracked, LIM[i]), w);
       }
-      node.quaternion.slerp(local, 1 - Math.exp(-26 * dt)); RQ.delete(node);
+      sl(node, local, 28, dt);
     });
   }
 
   // ── 머리 ── 얼굴이 인식되면 얼굴 방향을 쓰고, 아니면 몸(귀·코) 위치로 대신 추정한다.
   const face = tr && tr.face;
-  const qh = new THREE.Quaternion();
+  const qh = new THREE.Quaternion(); let bodyHead = false;
   if (face && face.q) {
     qh.copy(face.q); if (S.mirror) qh.set(qh.x, -qh.y, -qh.z, qh.w);
     // 처음 ~1초 동안의 평균 자세를 "정면"으로 자동 보정(카메라가 위/아래/옆에 있어도 OK)
@@ -479,10 +492,14 @@ function solve(dt, tr) {
     const x = D(earAvR, earAvL).normalize();                                      // 캐릭터 +x(왼쪽) 방향
     const z = mid.clone().addScaledVector(x, -mid.dot(x)).normalize(), y = new THREE.Vector3().crossVectors(z, x).normalize();
     _m.makeBasis(x, y, z); qh.setFromRotationMatrix(_m);
+  } else if (pose) { qh.copy(qShW); bodyHead = true;                                 // 얼굴·귀가 안 보이면(뒤돌았을 때 등) 몸통이 향한 방향을 따른다
   } else qh.setFromEuler(new THREE.Euler(Math.sin(idle.t * 0.5) * 0.05, Math.sin(idle.t * 0.7) * 0.15, 0));
   rawHeadQ.copy(qh);
-  const target = calQ.clone().multiply(qh);
-  const e = new THREE.Euler().setFromQuaternion(target, 'YXZ'); e.y = clamp(e.y, -1.0, 1.0); e.x = clamp(e.x, -0.7, 0.7); e.z = clamp(e.z, -0.6, 0.6); target.setFromEuler(e);
+  const target = bodyHead ? qh.clone() : calQ.clone().multiply(qh);
+  { // 머리는 몸통 기준으로 돌아가는 범위를 제한(몸이 돌아도 목이 꺾이지 않게)
+    const rel = qShW.clone().invert().multiply(target), e = new THREE.Euler().setFromQuaternion(rel, 'YXZ');
+    e.y = clamp(e.y, -1.3, 1.3); e.x = clamp(e.x, -0.8, 0.8); e.z = clamp(e.z, -0.6, 0.6); target.copy(qShW).multiply(new THREE.Quaternion().setFromEuler(e));
+  }
   const neck = rig.nodes.neck, head = rig.nodes.head;
   if (head) {
     const total = parentRigQ(neck || head, rig).clone().invert().multiply(rig.Si.clone().multiply(target).multiply(rig.Sq));
@@ -550,7 +567,7 @@ async function initTracker() {
   };
   const Hh = HAND_URL, F = FACE_URL;
   const fopt = { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 };
-  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 3, minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35, minTrackingConfidence: 0.35 });
+  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 3, minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35, minTrackingConfidence: 0.5 });
   tk.m.faceImg = await make('faceImg', FaceLandmarker, F, fopt, 'IMAGE');       // 머리 확대 영상용
   tk.m.faceVid = await make('faceVid', FaceLandmarker, F, { ...fopt, numFaces: 3 }, 'VIDEO');       // 전체 화면용(보완)
   tk.m.handImg = await make('handImg', HandLandmarker, Hh, { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, 'IMAGE');  // 손목 확대 영상용
@@ -563,7 +580,7 @@ async function startCamera(deviceId) {
   if (tk.stream) tk.stream.getTracks().forEach((t) => t.stop());
   if (!navigator.mediaDevices?.getUserMedia) throw new Error(isSecureContext ? '이 브라우저는 카메라를 지원하지 않아요.' : '카메라는 https 또는 localhost 주소에서만 쓸 수 있어요.');
   // 해상도가 높을수록 멀리 있는 얼굴·손이 잘 잡힌다
-  const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };   // 프레임이 많을수록 빠른 동작을 덜 놓치고 지연도 줄어든다(지원하지 않는 카메라는 알아서 낮은 값으로)
   const tries = deviceId ? [{ ...base, deviceId: { exact: deviceId } }, base] : [{ ...base, facingMode: 'user' }, base];
   let err; for (const v of tries) { try { tk.stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); break; } catch (e) { err = e; } }
   if (!tk.stream) throw err;
@@ -603,8 +620,8 @@ function filterLms(key, lms, t, c, b, withVis = true) {
 }
 function faceResult(r, t, mapNorm, idx = 0) {
   if (!r.faceLandmarks?.length) return null;
-  let F = tk.filt.face; if (!F || t - F.t > 0.8) F = tk.filt.face = { t, q: mkF(4, 2.0, 4), bs: {} }; F.t = t;
-  const bs = {}; for (const c of (r.faceBlendshapes?.[idx]?.categories || [])) { const k = c.categoryName; const fast = k.startsWith('eyeBlink') || k === 'jawOpen'; (F.bs[k] || (F.bs[k] = new OneEuro(fast ? 5 : 2.5, fast ? 12 : 5))); bs[k] = F.bs[k].filter(c.score, t); }
+  let F = tk.filt.face; if (!F || t - F.t > 0.8) F = tk.filt.face = { t, q: mkF(4, 3.0, 12), bs: {} }; F.t = t;
+  const bs = {}; for (const c of (r.faceBlendshapes?.[idx]?.categories || [])) { const k = c.categoryName; const fast = k.startsWith('eyeBlink') || k === 'jawOpen'; (F.bs[k] || (F.bs[k] = new OneEuro(fast ? 6 : 3.5, fast ? 20 : 10))); bs[k] = F.bs[k].filter(c.score, t); }
   let q = null; const m = r.facialTransformationMatrixes?.[idx];
   if (m) {
     const qq = new THREE.Quaternion(); new THREE.Matrix4().fromArray(m.data).decompose(V(), qq, V());
@@ -614,7 +631,7 @@ function faceResult(r, t, mapNorm, idx = 0) {
   return { bs, q, norm: mapNorm ? r.faceLandmarks[idx].map(mapNorm) : r.faceLandmarks[idx], t: t * 1000 };
 }
 function handResult(key, lm, wl, t, mapNorm, side) {
-  const world = filterLms('hw' + key, wl, t, 2.0, 6, false), norm = filterLms('hn' + key, lm.map(mapNorm || ((p) => p)), t, 2.0, 3, false);
+  const world = filterLms('hw' + key, wl, t, 3.0, 14, false), norm = filterLms('hn' + key, lm.map(mapNorm || ((p) => p)), t, 3.0, 10, false);
   return { norm, world, side, t: t * 1000 };
 }
 
@@ -659,7 +676,7 @@ const src = () => (enh.on ? enh.c : video);
 function drawCrop(r) { cctx.imageSmoothingQuality = 'high'; cctx.filter = enh.on ? enh.filter : 'none'; cctx.fillStyle = '#000'; cctx.fillRect(0, 0, 256, 256); cctx.drawImage(video, r.cx - r.size / 2, r.cy - r.size / 2, r.size, r.size, 0, 0, 256, 256); }
 const mapper = (r) => (p) => ({ x: (r.cx - r.size / 2 + p.x * r.size) / tk.vw, y: (r.cy - r.size / 2 + p.y * r.size) / tk.vh, z: p.z });
 
-const INTERVAL = { pose: 0, face: 33, handL: 33, handR: 33, hands: 120, faceVid: 100 };
+const INTERVAL = { pose: 0, face: 22, handL: 22, handR: 22, hands: 100, faceVid: 80 };
 
 // 자동 최적화: 화면이 계속 느리면 단계적으로 가볍게(1 렌더 해상도·보완 인식 줄임 → 2 가벼운 몸 모델·인식 빈도 절반 → 3 해상도 더 낮춤)
 const Qs = { level: 0, low: 0 };
@@ -703,7 +720,7 @@ function run(kind, now) {
     if (kind === 'pose') {
       const r = tk.m.pose.detectForVideo(src(), tk.ts[kind]);
       if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
-        { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.5, 1)) - tk.slow) * 0.1; } tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 1.6, 4), world: filterLms('pw', r.worldLandmarks[k], t, 1.4, 3), t: now }; }
+        { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.65, 1)) - tk.slow) * 0.1; } tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.4, 14), world: filterLms('pw', r.worldLandmarks[k], t, 2.0, 10), t: now }; }
       else if (tk.latest.pose && now - tk.latest.pose.t > 1000) tk.latest.pose = null;
     } else if (kind === 'face') {
       const R = headRect(); if (!R || !tk.m.faceImg) return; drawCrop(R);
@@ -765,14 +782,15 @@ function frame(now) {
     tr = { pose: fresh(L.pose, 'pose', 500) ? L.pose : null, face, hands, vw: tk.vw, vh: tk.vh };
   }
   solve(dt, tr);
-  if (S.vrm) S.vrm.update(dt);
+  if (S.vrm) updateVrm(S.vrm, dt);
 
   // 카메라 프레이밍: 다리가 안 보이면 상반신으로 부드럽게 확대
   const h = S.height, k = S.upperOnly;
   cam.h = damp(cam.h, h * (1.18 + (0.66 - 1.18) * k), 3, dt); cam.y = damp(cam.y, h * (0.5 + (0.74 - 0.5) * k), 3, dt);
   const dist = Math.max(cam.h, 1.9 * h * 0.62 / Math.max(0.6, camera.aspect)) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  camera.position.set(0, cam.y, dist); camera.lookAt(0, cam.y, 0);
-  shadow.position.x = S.rig ? S.rig.nodes.hips.getWorldPosition(V()).x : 0;
+  cam.x = damp(cam.x || 0, (S.px || 0) * 0.35, 4, dt);            // 옆으로 크게 움직이면 카메라도 조금 따라간다
+  camera.position.set(cam.x, cam.y, dist); camera.lookAt(cam.x, cam.y, 0);
+  if (S.rig) { const hp = S.rig.nodes.hips.getWorldPosition(V()); shadow.position.set(hp.x, 0.002, hp.z); }
   renderer.render(scene, camera);
   if (shotCb) { const cb = shotCb; shotCb = null; $('c').toBlob(cb, 'image/png'); }
 
