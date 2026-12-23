@@ -150,11 +150,13 @@ addEventListener('resize', resize); resize();
 
 // ───────────────────────── 캐릭터(VRM) ─────────────────────────
 const loader = new GLTFLoader(); loader.register((p) => new VRMLoaderPlugin(p));
+const fetchGltf = (url, onProgress) => loader.loadAsync(url, (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); });   // 캐릭터 파일 읽기
+const modelOpt = async (url) => ({ modelAssetPath: url });                                                                   // AI 모델 파일 읽기
 async function loadCharacter(onProgress) {
   let lastErr;
   for (const url of MODEL_URLS) {
     try {
-      const gltf = await loader.loadAsync(url, (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); });
+      const gltf = await fetchGltf(url, onProgress);
       const vrm = gltf.userData.vrm;
       try { VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
       try { VRMUtils.combineSkeletons(gltf.scene); } catch (e) {}
@@ -541,7 +543,7 @@ async function initTracker() {
   const vision = await FilesetResolver.forVisionTasks(MP_BASE);
   const make = async (kind, Cls, urls, opts, mode = 'VIDEO') => {
     for (const url of [].concat(urls)) for (const delegate of ['GPU', 'CPU']) {
-      try { const m = await Cls.createFromOptions(vision, { baseOptions: { modelAssetPath: url, delegate }, runningMode: mode, ...opts }); if (kind === 'pose') tk.delegate = delegate + (url.includes('full') ? '·full' : '·lite'); return m; }
+      try { const m = await Cls.createFromOptions(vision, { baseOptions: { ...(await modelOpt(url)), delegate }, runningMode: mode, ...opts }); if (kind === 'pose') tk.delegate = delegate + (url.includes('full') ? '·full' : '·lite'); return m; }
       catch (e) { console.warn('모델 생성 실패', kind, delegate, e); }
     }
     return null;
@@ -662,9 +664,10 @@ const INTERVAL = { pose: 0, face: 33, handL: 33, handR: 33, hands: 120, faceVid:
 // 자동 최적화: 화면이 계속 느리면 단계적으로 가볍게(1 렌더 해상도·보완 인식 줄임 → 2 가벼운 몸 모델·인식 빈도 절반 → 3 해상도 더 낮춤)
 const Qs = { level: 0, low: 0 };
 async function swapPoseLite() {
+  if (!POSE_URLS[1]) return;
   try {
     const vision = await FilesetResolver.forVisionTasks(MP_BASE);
-    const m = await PoseLandmarker.createFromOptions(vision, { baseOptions: { modelAssetPath: POSE_URLS[1], delegate: tk.delegate.startsWith('GPU') ? 'GPU' : 'CPU' }, runningMode: 'VIDEO', numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+    const m = await PoseLandmarker.createFromOptions(vision, { baseOptions: { ...(await modelOpt(POSE_URLS[1])), delegate: tk.delegate.startsWith('GPU') ? 'GPU' : 'CPU' }, runningMode: 'VIDEO', numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
     try { tk.m.pose.close(); } catch (e) {} tk.m.pose = m; tk.ts.pose = 0; tk.delegate = tk.delegate.split('·')[0] + '·lite';
   } catch (e) { console.warn('가벼운 몸 모델 교체 실패', e); }
 }
