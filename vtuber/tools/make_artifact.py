@@ -38,7 +38,7 @@ rep("const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0
 rep("const MP_BUNDLE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.cjs';", "const MP_BUNDLE = './vendor/mediapipe/vision_bundle_worker.js';")
 a = s.index("const MP_MODELS = "); b = s.index("const FACE_URL = ")
 b = s.index("\n", b) + 1
-s = s[:a] + """const POSE_URLS = ['./models/pose_full.js'];   // 용량 한도 때문에 가벼운 몸 모델은 뺐다(자동 경량화 2단계는 건너뜀)
+s = s[:a] + """const POSE_URLS = ['./models/pose_lite.js'];
 const HAND_URL = './models/hand.js';
 const FACE_URL = './models/face.js';
 """ + s[b:]
@@ -91,8 +91,8 @@ def wrap(src, dst):
     with open(src, 'rb') as f: b64 = base64.b64encode(f.read()).decode()
     with open(dst, 'w') as f: f.write('export default "' + b64 + '";\n')
     print('  ', os.path.relpath(dst, root), round(os.path.getsize(dst) / 1048576, 1), 'MB')
-for name in ['pose_full', 'hand', 'face']:
-    src = os.path.join(root, 'models', {'pose_full': 'pose_full.task', 'hand': 'hand.task', 'face': 'face.task'}[name])
+for name in ['pose_lite', 'hand', 'face']:
+    src = os.path.join(root, 'models', {'pose_lite': 'pose_lite.task', 'hand': 'hand.task', 'face': 'face.task'}[name])
     wrap(src, os.path.join(art, 'models', name + '.js'))
 vrm = os.path.join(root, 'dist', 'src', 'character.vrm')
 if not os.path.exists(vrm):
