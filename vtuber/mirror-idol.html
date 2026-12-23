@@ -368,7 +368,7 @@ function solve(dt, tr) {
   hips.position.copy(rig.hipsRest).add(R(V(S.px, S.py + breathe * 0.004, S.pz || 0)));
 
   // ── 팔 · 다리 ──
-  const DOWN = V(0, -1, 0);
+  const DOWN = V(0, -1, 0), ARM = {};
   for (const side of ['left', 'right']) {
     const n = sideNames(side), I = LM[personSide(side)], C = rig.conf;
     const cs = (a, b, f = vraw) => (pose ? smooth(0.12, 0.4, Math.min(f(a), f(b))) : 0);   // 화질이 나빠 '보임' 값이 낮아도 따라 한다
@@ -386,20 +386,7 @@ function solve(dt, tr) {
     if (Math.acos(cosA) > maxBend) foT = upT.clone().multiplyScalar(Math.cos(maxBend)).addScaledVector(foT.clone().addScaledVector(upT, -cosA).normalize(), Math.sin(maxBend));
     const exF = foT.dot(bodyFwd) - upT.dot(bodyFwd); if (exF < -0.35) foT.addScaledVector(bodyFwd, -0.35 - exF).normalize();
     let upM = REST_ARM[side].clone().lerp(upT, C['arm' + side]).normalize(), foM = REST_FORE[side].clone().lerp(foT, C['fore' + side]).normalize();
-    // (2) 몸·머리를 뚫지 않게 팔꿈치와 손 위치를 밀어낸다
-    const nU = rig.nodes[n.upperArm];
-    if (nU && rig.len[side]) {
-      const shP = wpos(nU), eP = shP.clone().addScaledVector(upM, rig.len[side].upper); pushBody(eP); pushHead(eP);
-      const hand = eP.clone().addScaledVector(foM, rig.len[side].fore + 0.05 * sc); pushBody(hand); pushHead(hand);
-      const wP = hand.addScaledVector(foM, -0.05 * sc);
-      upM = eP.clone().sub(shP).normalize(); foM = wP.sub(eP).normalize();
-    }
-    if (rig.nodes[n.shoulder] && rig.rest[n.shoulder]) {                       // 팔을 올리면 어깨(쇄골)도 같이 따라 올라가서 어깨 모양이 덜 찌그러진다
-      const lift = smooth(-0.1, 0.8, upM.y) * 0.35;
-      aimBone(rig, n.shoulder, rig.rest[n.shoulder].clone().lerp(R(upM.clone()), lift).normalize(), 10, dt);
-    }
-    aimBone(rig, n.upperArm, R(upM.clone()), 26, dt);
-    aimBone(rig, n.lowerArm, R(foM.clone()), 28, dt, rig.twist[side]);
+    ARM[side] = { n, upM, foM };   // 몸·머리·반대 팔과 겹치지 않게 보정한 뒤(루프 아래) 한꺼번에 뼈에 적용한다
 
     // 다리
     const thT = pose ? D(I.hip, I.kn).normalize() : DOWN.clone(); let shT = pose ? D(I.kn, I.an).normalize() : DOWN.clone();
@@ -412,6 +399,53 @@ function solve(dt, tr) {
     aimBone(rig, n.lowerLeg, R(DOWN.clone().lerp(shT, C['shin' + side]).normalize()), 22, dt);
     const toe = pose ? D(I.heel, I.toe) : V(0, 0, 1); toe.y *= 0.8; toe.normalize();
     aimBone(rig, n.foot, R(V(0, -0.25, 1).normalize().lerp(toe, C['foot' + side]).normalize()), 14, dt);
+  }
+  // ── 팔이 몸통·머리·반대 팔을 뚫지 않게 ──
+  // 팔을 [어깨→팔꿈치→손목→손끝] 선으로 보고, 선 위 여러 점이 몸통(타원 기둥)·머리(구)·반대 팔 안에 들어가면 바깥으로 밀어낸 뒤 뼈 길이를 다시 맞춘다(몇 번 반복).
+  {
+    if (rig.handLen === undefined) { rig.handLen = 0.16 * sc; try { S.vrm.scene.updateMatrixWorld(true); const m = rig.nodes.leftMiddleDistal, h = rig.nodes.leftHand; if (m && h && S.n <= 2) rig.handLen = wpos(m).distanceTo(wpos(h)) + 0.025 * sc; } catch (e) {} }
+    const E = {}, rl = 0.03 * sc, g = (t) => 1 / (t * t + (1 - t) * (1 - t));
+    for (const side of ['left', 'right']) {
+      const a = ARM[side], nU = a && rig.nodes[a.n.upperArm]; if (!nU || !rig.len[side]) continue;
+      const L1 = rig.len[side].upper, L2 = rig.len[side].fore, L3 = rig.handLen, sh = wpos(nU);
+      const e = sh.clone().addScaledVector(a.upM, L1), w = e.clone().addScaledVector(a.foM, L2), t = w.clone().addScaledVector(a.foM, L3);
+      E[side] = { a, sh, e, w, t, L1, L2, L3 };
+    }
+    const axA = bodyA.clone().addScaledVector(up, -0.25 * sc), axAB = bodyB.clone().sub(axA), axL2 = axAB.lengthSq() || 1;
+    const pushOut = (p) => {
+      const d0 = p.clone().sub(axA), tt = d0.dot(axAB) / axL2;
+      if (tt > -0.1 && tt < 1.1) {
+        const c = axA.clone().addScaledVector(axAB, clamp(tt, 0, 1)), d = p.clone().sub(c), rx = RX + rl, rz = RZ + rl, dx = d.dot(hipR), dz = d.dot(bodyFwd), r = Math.hypot(dx / rx, dz / rz);
+        if (r < 1) { const nx = r < 1e-3 ? 0 : dx / rx / r, nz = r < 1e-3 ? 1 : dz / rz / r; return c.addScaledVector(hipR, nx * rx).addScaledVector(bodyFwd, nz * rz).addScaledVector(up, d.dot(up)).sub(p); }
+      }
+      const d = p.clone().sub(headC), l = d.length(), rh = RH + rl; if (l < rh) { if (l < 1e-4) d.copy(bodyFwd); return d.normalize().multiplyScalar(rh - l); }
+      return null;
+    };
+    const samples = (o) => [[o, 'u', 0.5], [o, 'u', 1], [o, 'f', 0.25], [o, 'f', 0.5], [o, 'f', 0.75], [o, 'f', 1], [o, 'h', 0.5], [o, 'h', 1]];
+    const posOf = (o, k, t) => (k === 'u' ? o.sh.clone().lerp(o.e, t) : k === 'f' ? o.e.clone().lerp(o.w, t) : o.w.clone().lerp(o.t, t));
+    const give = (o, k, t, v) => { if (k === 'u') o.e.addScaledVector(v, 1); else if (k === 'f') { const q = g(t); o.e.addScaledVector(v, (1 - t) * q); o.w.addScaledVector(v, t * q); } else { const q = g(t); o.w.addScaledVector(v, (1 - t) * q); o.t.addScaledVector(v, t * q); } };
+    const rebuild = (o) => { o.e = o.sh.clone().addScaledVector(o.e.clone().sub(o.sh).normalize(), o.L1); o.w = o.e.clone().addScaledVector(o.w.clone().sub(o.e).normalize(), o.L2); o.t = o.w.clone().addScaledVector(o.t.clone().sub(o.w).normalize(), o.L3); };
+    const sides = Object.keys(E);
+    if (sides.length) for (let it = 0; it < 8; it++) {
+      for (const sd of sides) { const o = E[sd]; for (const [, k, t] of samples(o)) { const v = pushOut(posOf(o, k, t)); if (v) give(o, k, t, v); } rebuild(o); }
+      if (E.left && E.right) {   // 두 팔이 서로 뚫지 않게(팔짱·손뼉)
+        const Ls = samples(E.left).slice(2), Rs = samples(E.right).slice(2);
+        for (const [, kl, tl] of Ls) { const pl = posOf(E.left, kl, tl); for (const [, kr, tr] of Rs) { const pr = posOf(E.right, kr, tr), d = pl.clone().sub(pr), l = d.length(), need = 2 * rl + 0.01 * sc;
+          if (l < need) { if (l < 1e-4) d.copy(hipR).multiplyScalar(-1); d.normalize().multiplyScalar((need - l) / 2); give(E.left, kl, tl, d); give(E.right, kr, tr, d.clone().multiplyScalar(-1)); } } }
+        rebuild(E.left); rebuild(E.right);
+      }
+    }
+    for (const side of ['left', 'right']) {
+      const a = ARM[side]; if (!a) continue; const o = E[side];
+      if (o) { a.upM = o.e.clone().sub(o.sh).normalize(); a.foM = o.w.clone().sub(o.e).normalize(); }
+      const n = a.n;
+      if (rig.nodes[n.shoulder] && rig.rest[n.shoulder]) {                       // 팔을 올리면 어깨(쇄골)도 같이 따라 올라가서 어깨 모양이 덜 찌그러진다
+        const lift = smooth(-0.1, 0.8, a.upM.y) * 0.35;
+        aimBone(rig, n.shoulder, rig.rest[n.shoulder].clone().lerp(R(a.upM.clone()), lift).normalize(), 10, dt);
+      }
+      aimBone(rig, n.upperArm, R(a.upM.clone()), 26, dt);
+      aimBone(rig, n.lowerArm, R(a.foM.clone()), 28, dt, rig.twist[side]);
+    }
   }
   // 다리가 인식되면 전신, 안 보이면 상반신으로 확대
   S.upperOnly = damp(S.upperOnly, pose ? 1 - smooth(0.2, 0.7, Math.max(rig.conf.shinleft, rig.conf.shinright)) : 0, 2.5, dt);
