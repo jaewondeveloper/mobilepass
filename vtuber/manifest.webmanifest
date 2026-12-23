@@ -1,0 +1,16 @@
+{
+  "name": "나도 버튜버!",
+  "short_name": "버튜버",
+  "description": "카메라 앞에 서면 몸·손·발·얼굴이 캐릭터로 변신하는 버추얼 유튜버 체험",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b0f3d",
+  "theme_color": "#1b0f3d",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

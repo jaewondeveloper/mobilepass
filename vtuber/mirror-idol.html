@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#ff8fb8">
+<title>와 내가 여자라니!</title>
+<!--
+  와 내가 여자라니! — 카메라 앞의 나를 거울처럼 따라 하는 3D 캐릭터 (단일 HTML)
+
+  열기: 카메라 때문에 더블클릭은 안 되고, 아래 중 하나로 여세요.
+    · 인터넷에 올린 https 주소
+    · 이 파일이 있는 폴더에서  python3 -m http.server 8000  → 크롬에서 http://localhost:8000/mirror-idol.html
+  라이브러리(three.js, three-vrm, MediaPipe)와 캐릭터는 인터넷에서 불러오고, 카메라 영상은 이 기기 안에서만 처리돼요.
+  캐릭터: VRM1 Constraint Twist Sample © pixiv Inc. (VRM 라이선스 1.0, 출처 표기 불필요)
+  글꼴: 주아(Jua, Google Fonts, OFL)
+  아이콘: Lucide (https://lucide.dev, ISC 라이선스)
+  단축키: M 거울/따라하기 · C 정면 맞추기 · P 사진 · F 전체화면 · D 진단 표시
+-->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.6.1/lib/three-vrm.module.min.js"
+} }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+  :root { --pink: #ff8fb8; --ink: #3b1830; --glass: rgba(255,255,255,.6); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--pink); color: var(--ink); user-select: none; -webkit-user-select: none;
+    font-family: "Jua","Gowun Dodum","Nanum Gothic Round","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; font-synthesis: none; font-weight: 400; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  button { font: inherit; font-synthesis: none; border: 0; cursor: pointer; color: inherit; }
+
+  /* 오른쪽 아이콘 독 */
+  #dock { position: fixed; right: 20px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 12px; z-index: 5; }
+  .ib { position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 6px 20px rgba(130,30,80,.16); transition: transform .15s, background .15s; }
+  .ib svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ib:hover { background: rgba(255,255,255,.85); }
+  .ib:active { transform: scale(.92); }
+  .ib.off { opacity: .55; }
+  .ib::after { content: attr(data-tip); position: absolute; right: 58px; top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 8px;
+    background: rgba(59,24,48,.86); color: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .ib:hover::after { opacity: 1; }
+  .ib.hidden { display: none; }
+
+  /* 내 모습 미리보기 */
+  #pip { position: fixed; left: 20px; bottom: 20px; width: min(22vw, 220px); aspect-ratio: 4/3; border-radius: 18px; overflow: hidden; background: #000; z-index: 4; box-shadow: 0 10px 30px rgba(130,30,80,.28); }
+  #pip.hide { display: none; }
+  #pip { cursor: crosshair; touch-action: none; }
+  #pip.split { left: 0; top: 0; bottom: auto; width: 50vw; height: 100vh; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+  #pip.split video, #pip.split canvas { object-fit: contain; }
+  body.split #c { left: 50%; width: 50%; }
+  #pip video, #pip canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #pip.mir video, #pip.mir canvas { transform: scaleX(-1); }
+  #dots { position: absolute; left: 10px; top: 10px; display: flex; gap: 5px; z-index: 2; }
+  #dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.4); transition: background .2s; }
+  #dots i.ok { background: #3ddc84; }
+
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); padding: 10px 18px; border-radius: 999px; background: rgba(59,24,48,.86); color: #fff; font-size: 14px; font-weight: 600; opacity: 0; transition: .25s; z-index: 6; pointer-events: none; white-space: nowrap; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+  #count { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22vmin; font-weight: 800; color: #fff; text-shadow: 0 8px 40px rgba(130,30,80,.45); z-index: 7; pointer-events: none; }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; z-index: 8; pointer-events: none; }
+  #flash.on { animation: fl .45s ease-out; } @keyframes fl { from { opacity: .9; } to { opacity: 0; } }
+  #dbg { position: fixed; right: 20px; bottom: 16px; font: 12px/1.5 ui-monospace, monospace; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); z-index: 6; text-align: right; display: none; white-space: pre; }
+  #dbg.on { display: block; }
+
+  /* 시작 화면 */
+  #start { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center; background: rgba(255,143,184,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: opacity .5s; }
+  #start.hidden { opacity: 0; pointer-events: none; }
+  #start h1 { margin: 0; font-size: clamp(34px, 7vw, 76px); line-height: 1.15; font-weight: 800; letter-spacing: -.04em; color: #fff; }
+  #start p { margin: 10px 0 34px; font-size: clamp(15px, 2vw, 19px); color: rgba(255,255,255,.92); line-height: 1.6; }
+  #go { min-width: 200px; height: 58px; padding: 0 34px; border-radius: 999px; background: #fff; color: #e0407e; font-size: 18px; font-weight: 700; box-shadow: 0 12px 34px rgba(130,30,80,.25); transition: transform .15s, opacity .2s; }
+  #go:active { transform: scale(.96); } #go:disabled { opacity: .7; cursor: default; }
+  #msg { margin-top: 18px; min-height: 22px; font-size: 14px; font-weight: 600; color: #fff; line-height: 1.5; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 15px; font-weight: 600; color: rgba(255,255,255,.95); text-shadow: 0 2px 10px rgba(130,30,80,.35); z-index: 3; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #hint.on { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="dock">
+  <button class="ib" id="bMirror" data-tip="거울 모드"><svg viewBox="0 0 24 24"><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="M4 12H2"/><path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z"/><path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z"/></svg></button>
+  <button class="ib hidden" id="bAuto" data-tip="가운데 사람으로 자동"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M12 2v3"/><path d="M12 19v3"/><circle cx="12" cy="12" r="7"/></svg></button>
+  <button class="ib" id="bPip" data-tip="내 모습: 작게"><svg viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
+  <button class="ib off hidden" id="bDetail" data-tip="표정 인식 켜기 (느려질 수 있어요)"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+  <button class="ib" id="bCal" data-tip="정면 맞추기"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg></button>
+  <button class="ib hidden" id="bCam" data-tip="카메라 바꾸기"><svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg></button>
+  <button class="ib" id="bShot" data-tip="사진"><svg viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
+  <button class="ib" id="bFull" data-tip="전체화면"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+</div>
+
+<div id="pip" class="mir hide"><video id="cam" playsinline muted autoplay></video><canvas id="skel"></canvas><div id="dots"><i></i><i></i><i></i></div></div>
+<div id="hint">카메라 앞에 서 주세요</div>
+<div id="toast"></div>
+<div id="count"></div>
+<div id="flash"></div>
+<div id="dbg"></div>
+
+<div id="start">
+  <div>
+    <h1>와 내가 여자라니!</h1>
+    <p>카메라 앞에 서면 캐릭터가 똑같이 움직여요.<br>몸 · 팔 · 다리 · 손가락 · 표정까지.</p>
+    <button id="go" disabled>불러오는 중…</button>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { FilesetResolver, PoseLandmarker, HandLandmarker, FaceLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const damp = (c, t, k, dt) => c + (t - c) * (1 - Math.exp(-k * dt));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
+const MP_BUNDLE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.cjs';   // 워커(별도 스레드)에서 쓰는 번들
+const MP_MODELS = 'https://storage.googleapis.com/mediapipe-models';
+const POSE_URLS = [`${MP_MODELS}/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`];   // 가벼운 몸 모델 1개만(큰 관절만 읽는 기본 모드)
+const HAND_URL = `${MP_MODELS}/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task`;
+const FACE_URL = `${MP_MODELS}/face_landmarker/face_landmarker/float16/latest/face_landmarker.task`;
+const MODEL_URLS = [
+  'https://cdn.jsdelivr.net/gh/pixiv/three-vrm@dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm',
+  'https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm',
+];
+const S = { hands: true, face: false, prMul: 1, mirror: true, pip: true, mode: 'idle', rig: null, vrm: null, upperOnly: 0, height: 1.6, ready: false };
+
+function toast(text, ms = 1600) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
+
+// ───────────────────────── 장면: 핑크 단색 배경 ─────────────────────────
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xff8fb8);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xffd0e2, 0.95));
+const key = new THREE.DirectionalLight(0xffffff, Math.PI * 0.68); key.position.set(1.2, 2.5, 3); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffe3ef, 0.6); fill.position.set(-2, 1.2, 2); scene.add(fill);
+// 바닥 그림자(발이 떠 보이지 않게)
+const shadow = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const r = g.createRadialGradient(64, 64, 4, 64, 64, 62); r.addColorStop(0, 'rgba(140,20,80,.34)'); r.addColorStop(1, 'rgba(140,20,80,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.002; scene.add(m); return m;
+})();
+// VRM.update() 와 같은 일을 하되, 머리카락·옷 흔들림(springBoneManager)은 일부러 갱신하지 않는다 → 머리카락이 고정된다
+function updateVrm(vrm, dt) {
+  vrm.humanoid.update();
+  if (vrm.lookAt) vrm.lookAt.update(dt);
+  if (vrm.expressionManager) vrm.expressionManager.update();
+  if (vrm.nodeConstraintManager) vrm.nodeConstraintManager.update();
+  if (vrm.materials) vrm.materials.forEach((m) => { if (m.update) m.update(dt); });
+}
+function resize() { const w = $('c').clientWidth || innerWidth, h = $('c').clientHeight || innerHeight; renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(2.1e6 / (w * h))) * S.prMul)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ───────────────────────── 캐릭터(VRM) ─────────────────────────
+const loader = new GLTFLoader(); loader.register((p) => new VRMLoaderPlugin(p));
+const fetchGltf = (url, onProgress) => loader.loadAsync(url, (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); });   // 캐릭터 파일 읽기
+const modelOpt = async (url) => ({ modelAssetPath: url });                                                                   // AI 모델 파일 읽기
+async function loadCharacter(onProgress) {
+  let lastErr;
+  for (const url of MODEL_URLS) {
+    try {
+      const gltf = await fetchGltf(url, onProgress);
+      const vrm = gltf.userData.vrm;
+      try { VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
+      try { VRMUtils.combineSkeletons(gltf.scene); } catch (e) {}
+      VRMUtils.rotateVRM0(vrm);
+      vrm.scene.traverse((o) => { o.frustumCulled = false; });
+      scene.add(vrm.scene); S.vrm = vrm; S.rig = buildRig(vrm); noOutline();   // 윤곽선은 기본으로 끈다(거의 티 안 나고 그리는 양이 크게 줄어듦)
+      const box = new THREE.Box3().setFromObject(vrm.scene); S.height = Math.max(0.5, box.max.y - box.min.y);
+      return;
+    } catch (e) { lastErr = e; console.warn('캐릭터 로드 실패', url, e); }
+  }
+  throw lastErr || new Error('캐릭터를 불러오지 못했어요');
+}
+
+// ───────────────────────── 리타게팅 ─────────────────────────
+// 사람의 "뼈 방향"만 읽어 캐릭터 뼈를 그 방향으로 돌린다. VRM normalized 뼈대는 기본(T자) 자세에서 회전이 0 이라 계산이 단순하다.
+// 자연스럽게 보이도록: 손가락은 "굽힘 각도"만 따라 하는 관절 모델, 팔은 어깨(쇄골) 보조 + 팔 비틀림 분배 + 관절 각도 제한.
+const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
+const sideNames = (L) => ({ shoulder: L + 'Shoulder', upperArm: L + 'UpperArm', lowerArm: L + 'LowerArm', hand: L + 'Hand', upperLeg: L + 'UpperLeg', lowerLeg: L + 'LowerLeg', foot: L + 'Foot', toes: L + 'Toes' });
+function fingerBones(side) {
+  const out = [{ bone: side + 'ThumbMetacarpal', a: 1, b: 2 }, { bone: side + 'ThumbProximal', a: 2, b: 3 }, { bone: side + 'ThumbDistal', a: 3, b: 4 }];
+  FINGERS.forEach((f, i) => { const s = 5 + i * 4; out.push({ bone: `${side}${f}Proximal`, a: s, b: s + 1 }, { bone: `${side}${f}Intermediate`, a: s + 1, b: s + 2 }, { bone: `${side}${f}Distal`, a: s + 2, b: s + 3 }); });
+  return out;
+}
+const FB = { left: fingerBones('left'), right: fingerBones('right') };
+const _m = new THREE.Matrix4(), _I = new THREE.Quaternion();
+function basisQ(f, l) {
+  const F = f.clone().normalize(); const L = l.clone().addScaledVector(F, -l.dot(F)); if (L.lengthSq() < 1e-6) return null; L.normalize();
+  _m.makeBasis(F, L, new THREE.Vector3().crossVectors(F, L).normalize()); return new THREE.Quaternion().setFromRotationMatrix(_m);
+}
+function basisQ2(r, u) { _m.makeBasis(r, u, new THREE.Vector3().crossVectors(r, u).normalize()); return new THREE.Quaternion().setFromRotationMatrix(_m); }
+function limitAngle(q, max) { const a = 2 * Math.acos(clamp(Math.abs(q.w), 0, 1)); if (a > max) q.slerp(_I, 1 - max / a); return q; }
+
+function buildRig(vrm) {
+  const H = vrm.humanoid; vrm.scene.updateMatrixWorld(true);
+  const Sq = new THREE.Quaternion(); vrm.scene.getWorldQuaternion(Sq);
+  const rig = { vrm, Sq, Si: Sq.clone().invert(), nodes: {}, rest: {}, handBasis: {}, hrest: {}, conf: {}, handW: { left: 0, right: 0 }, twist: { left: 0, right: 0 }, ground: 0, groundWant: 0 };
+  const names = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head'];
+  for (const s of ['left', 'right']) { names.push(...Object.values(sideNames(s))); for (const fb of FB[s]) names.push(fb.bone); }
+  for (const nm of names) { const nd = H.getNormalizedBoneNode(nm); if (nd) rig.nodes[nm] = nd; }
+  const wp = (n) => n.getWorldPosition(V());
+  const dir = (a, b) => (rig.nodes[a] && rig.nodes[b]) ? wp(rig.nodes[b]).sub(wp(rig.nodes[a])).applyQuaternion(rig.Si).normalize() : null;
+  const down = V(0, -1, 0).applyQuaternion(rig.Si);
+  for (const s of ['left', 'right']) {
+    const n = sideNames(s);
+    rig.rest[n.shoulder] = dir(n.shoulder, n.upperArm);
+    rig.rest[n.upperArm] = dir(n.upperArm, n.lowerArm); rig.rest[n.lowerArm] = dir(n.lowerArm, n.hand);
+    rig.len = rig.len || {}; rig.len[s] = (rig.nodes[n.upperArm] && rig.nodes[n.lowerArm] && rig.nodes[n.hand]) ? { upper: wp(rig.nodes[n.lowerArm]).distanceTo(wp(rig.nodes[n.upperArm])), fore: wp(rig.nodes[n.hand]).distanceTo(wp(rig.nodes[n.lowerArm])) } : null;
+    rig.rest[n.upperLeg] = dir(n.upperLeg, n.lowerLeg); rig.rest[n.lowerLeg] = dir(n.lowerLeg, n.foot);
+    rig.rest[n.foot] = dir(n.foot, n.toes) || V(0, -0.35, 1).normalize();
+    const chains = [[s + 'ThumbMetacarpal', s + 'ThumbProximal', s + 'ThumbDistal'], ...FINGERS.map((f) => ['Proximal', 'Intermediate', 'Distal'].map((x) => s + f + x))];
+    for (const ch of chains) { let prev = null; for (let i = 0; i < ch.length; i++) { const d = i < ch.length - 1 ? dir(ch[i], ch[i + 1]) : null; rig.rest[ch[i]] = d || prev || V(s === 'left' ? 1 : -1, 0, 0); prev = rig.rest[ch[i]]; } }
+    const fwd = dir(n.hand, s + 'MiddleProximal');
+    const lat = (rig.nodes[s + 'IndexProximal'] && rig.nodes[s + 'LittleProximal']) ? wp(rig.nodes[s + 'IndexProximal']).sub(wp(rig.nodes[s + 'LittleProximal'])).applyQuaternion(rig.Si).normalize() : null;
+    const hb = (fwd && lat) ? basisQ(fwd, lat) : null;
+    rig.handBasis[s] = hb;
+    if (hb) { // 손 기본 좌표: 앞(f0) · 옆(l0: 새끼→검지) · 법선(n0), 손가락이 굽혀지는 방향(c0)은 기본 자세에서 아래쪽
+      const f0 = V(1, 0, 0).applyQuaternion(hb), l0 = V(0, 1, 0).applyQuaternion(hb), n0 = V(0, 0, 1).applyQuaternion(hb);
+      rig.hrest[s] = { f0, l0, n0, c0: down.clone(), s0: n0.dot(down) >= 0 ? 1 : -1 };
+    }
+  }
+  rig.hipsRest = rig.nodes.hips.position.clone();
+  rig.footRestY = Math.min(...['leftFoot', 'rightFoot', 'leftToes', 'rightToes'].filter((k) => rig.nodes[k]).map((k) => wp(rig.nodes[k]).y));
+  for (const k of ['armleft', 'armright', 'foreleft', 'foreright', 'thighleft', 'thighright', 'shinleft', 'shinright', 'footleft', 'footright']) rig.conf[k] = 0;
+  return rig;
+}
+
+// 뼈의 "회전(캐릭터 뼈대 좌표계)"을 매번 처음부터 위로 거슬러 올라가며 계산하지 않도록 프레임마다 캐시한다.
+const RQ = new Map();
+function rigQ(node, rig) { if (!node || node === rig.vrm.scene) return _I; let q = RQ.get(node); if (!q) { q = rigQ(node.parent, rig).clone().multiply(node.quaternion); RQ.set(node, q); } return q; }
+const parentRigQ = (node, rig) => rigQ(node.parent, rig);
+const toRig = (v, rig) => v.applyQuaternion(rig.Si);
+// 현재 자세와 목표 자세의 차이가 클수록(= 빠르게 움직일수록) 최대 6배 빠르게 따라간다
+function sl(node, q, k, dt) { node.quaternion.slerp(q, 1 - Math.exp(-k * (1 + 8 * smooth(0.04, 0.6, node.quaternion.angleTo(q))) * dt)); RQ.delete(node); }
+function setBone(rig, name, qRig, k, dt, maxAng) {
+  const node = rig.nodes[name]; if (!node) return;
+  const local = parentRigQ(node, rig).clone().invert().multiply(qRig);
+  if (maxAng) limitAngle(local, maxAng);
+  sl(node, local, k, dt);
+}
+// 뼈를 dirRig 방향으로(비틀림 없이) 돌리고, twist(라디안)만큼 뼈 자신의 축으로 비튼다
+const _tq = new THREE.Quaternion(), _tw = new THREE.Quaternion();
+function aimBone(rig, name, dirRig, k, dt, twist = 0, maxAng) {
+  const node = rig.nodes[name], r = rig.rest[name]; if (!node || !r || !dirRig) return;
+  const local = parentRigQ(node, rig).clone().invert().multiply(_tq.setFromUnitVectors(r, dirRig));
+  if (twist) local.multiply(_tw.setFromAxisAngle(r, twist));
+  if (maxAng) limitAngle(local, maxAng);
+  sl(node, local, k, dt);
+}
+const REST_ARM = { left: V(0.22, -1, 0.05).normalize(), right: V(-0.22, -1, 0.05).normalize() };
+const REST_FORE = { left: V(0.08, -1, 0.35).normalize(), right: V(-0.08, -1, 0.35).normalize() };
+const LM = { L: { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 }, R: { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 } };
+// S.swap: 몸을 돌리면 AI 가 왼쪽/오른쪽 점을 서로 바꿔 부르는 일이 있다(옆모습·뒷모습). 그럴 때는 좌우를 뒤집어서 읽는다.
+const flipLR = (x) => (S.swap ? (x === 'L' ? 'R' : 'L') : x);
+const personSide = (av) => flipLR(S.mirror ? (av === 'left' ? 'R' : 'L') : (av === 'left' ? 'L' : 'R'));
+const avatarSide = (p) => { p = flipLR(p); return S.mirror ? (p === 'L' ? 'right' : 'left') : (p === 'L' ? 'left' : 'right'); };
+// 추적 좌표(MediaPipe: x 오른쪽, y 아래, z 멀어짐) → 월드(+z 가 화면 쪽). 거울이면 x 반전.
+const Tv = (x, y, z) => (S.mirror ? V(-x, -y, -z) : V(x, -y, -z));
+
+const calQ = new THREE.Quaternion(); let rawHeadQ = new THREE.Quaternion();
+const cal = { done: false, samples: [], sum: new THREE.Quaternion(0, 0, 0, 0) };
+const idle = { t: 0 }, blend = { bs: {}, gaze: { x: 0, y: 0 } };
+const RELAXED = [0.28, 0.5, 0.35];       // 힘 뺀 손가락 굽힘(라디안): 손 인식이 안 될 때 / 섞기 기준
+
+function solve(dt, tr) {
+  const rig = S.rig; if (!rig) return;
+  RQ.clear(); S.n = (S.n || 0) + 1;
+  const hips = rig.nodes.hips, pose = tr && tr.pose, W = pose && pose.world, N = pose && pose.norm;
+  // 화면 밖이거나 안 보이는 점은 0, 아니면 MediaPipe 가 준 보임 정도
+  const vraw = (i) => (W ? (W[i].visibility ?? 1) : 0);
+  const vis = (i) => { if (!W) return 0; const p = N[i]; return (p.x > -0.03 && p.x < 1.03 && p.y > -0.03 && p.y < 1.03) ? vraw(i) : 0; };   // 다리: 화면 밖이면 안 보이는 것으로
+  const R = (v) => toRig(v, rig);
+  idle.t += dt; const breathe = Math.sin(idle.t * 1.8);
+
+  // 방향 계산: 이미지 평면(x,y)은 정규화 좌표(더 정확), 깊이(z)는 월드 좌표. 둘을 섞어서 쓴다.
+  let pxPerM = 0;
+  if (pose) {
+    const swPx = Math.hypot((N[11].x - N[12].x) * tr.vw, (N[11].y - N[12].y) * tr.vh), swM = Math.hypot(W[11].x - W[12].x, W[11].y - W[12].y);
+    if (swM > 0.12 && swPx > 20) pxPerM = swPx / swM;
+  }
+  const D0 = (a, b) => {
+    const wx = W[b].x - W[a].x, wy = W[b].y - W[a].y, wz = W[b].z - W[a].z;
+    if (!pxPerM) return Tv(wx, wy, wz);
+    const nx = (N[b].x - N[a].x) * tr.vw / pxPerM, ny = (N[b].y - N[a].y) * tr.vh / pxPerM;
+    return Tv(0.35 * wx + 0.65 * nx, 0.35 * wy + 0.65 * ny, wz);
+  };
+  // 카메라가 위(또는 아래)에서 비스듬히 볼 때: 서 있는 몸통은 세로(중력 방향)라고 보고, 기울어진 만큼 모든 방향을 되돌려 돌린다.
+  // 처음 한 번 평균을 내고, 이후엔 아주 천천히만 따라가서(몸을 숙여도 흔들리지 않게) 계속 맞춘다.
+  if (pose && Math.min(vraw(11), vraw(12), vraw(23), vraw(24)) > 0.5 && pose.t !== S.lastPoseT) {
+    S.lastPoseT = pose.t;
+    const u0 = D0(23, 11).add(D0(24, 12)).normalize();
+    if (u0.y > 0.7) {
+      const a = Math.atan2(u0.z, u0.y); S.lastAlpha = a;
+      if (!S.pitchInit) { (S.pAcc = S.pAcc || []).push(a); if (S.pAcc.length >= 10) { S.camPitch = S.pAcc.reduce((x, y) => x + y, 0) / S.pAcc.length; S.pitchInit = true; } }
+      else if (Math.abs(a - S.camPitch) < 0.2) S.camPitch += (a - S.camPitch) * 0.04;
+    }
+  }
+  S.camPitch = clamp(S.camPitch || 0, -0.6, 0.6);
+  const camQ = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -S.camPitch);
+  const D = (a, b) => D0(a, b).applyQuaternion(camQ);
+
+  // ── 몸통 ──
+  let up = V(0, 1, 0), hipR = V(1, 0, 0), shR = V(1, 0, 0);
+  const torsoOk = pose && Math.min(vraw(11), vraw(12), vraw(23), vraw(24)) > 0.2;   // 옆으로 돌면 먼 쪽 어깨가 흐려져도 계속 읽는다
+  if (torsoOk) {
+    // ── 360° 회전: 좌우가 바뀌어 읽히는지 확인 ──
+    if (pose.t !== S.yawT) {
+      S.yawT = pose.t;
+      const swPx2 = Math.hypot((N[11].x - N[12].x) * tr.vw, (N[11].y - N[12].y) * tr.vh);
+      const aOf = () => { const a1 = personSide('left'), a2 = personSide('right'), r = D(LM[a2].sh, LM[a1].sh); return Math.atan2(r.z, r.x); };
+      const wrapA = (x) => { while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+      let a = aOf();
+      // (1) 이어짐: 한 번에 110° 넘게 확 바뀌면 사람이 돈 게 아니라 좌우가 바뀐 것
+      if (S.yawA !== undefined && swPx2 > 18 && Math.abs(wrapA(a - S.yawA)) > 1.9) { S.swap = !S.swap; a = aOf(); S.cueN = 0; }
+      // (2) 얼굴이 보이는지: 코·눈이 안 보이면 등을 보이고 있는 것. 몸 방향 계산이 앞이라고 하면 좌우가 바뀐 것
+      const faceV = Math.max(vraw(0), vraw(2), vraw(5)), nose = vraw(0), front = Math.cos(a) > 0;
+      const seenBack = faceV < 0.2 && swPx2 > 35, seenFront = nose > 0.7;
+      if (Math.abs(Math.cos(a)) > 0.4 && ((seenBack && front) || (seenFront && !front))) S.cueN = (S.cueN || 0) + 1; else S.cueN = Math.max(0, (S.cueN || 0) - 2);
+      if (S.cueN >= 12) { S.swap = !S.swap; a = aOf(); S.cueN = 0; }
+      S.yawA = a; S.torsoT = performance.now();
+    }
+    const avL = personSide('left'), avR = personSide('right');
+    up = D(23, 11).add(D(24, 12)).normalize(); if (up.y < 0.4) up = V(0, 1, 0);
+    hipR = D(LM[avR].hip, LM[avL].hip).normalize(); shR = D(LM[avR].sh, LM[avL].sh).normalize();
+    S.lastTorso = { up: up.clone(), hipR: hipR.clone(), shR: shR.clone() };
+  } else if (S.lastTorso && performance.now() - (S.torsoT || 0) < 1500) {   // 잠깐 안 보이면 마지막 방향 유지(정면으로 확 돌아오지 않게)
+    up = S.lastTorso.up.clone(); hipR = S.lastTorso.hipR.clone(); shR = S.lastTorso.shR.clone();
+  } else up.set(Math.sin(idle.t * 0.7) * 0.02, 1, 0).normalize();
+  const mk = (r, u) => basisQ2(r.clone().addScaledVector(u, -r.dot(u)).normalize(), u);
+  const toRigQ = (q) => rig.Si.clone().multiply(q).multiply(rig.Sq);
+  const qShW = mk(shR, up), qHipR = toRigQ(mk(hipR, up)), qShR = toRigQ(qShW);   // 몸통 방향 제한 없음 → 뒤로 완전히 돌 수 있다
+  sl(hips, qHipR, 14, dt);
+  const half = limitAngle(new THREE.Quaternion().slerp(hips.quaternion.clone().invert().multiply(qShR), 0.5), 0.55);   // 허리 비틀림 한계
+  for (const nm of ['spine', 'chest']) if (rig.nodes[nm]) sl(rig.nodes[nm], half, 14, dt);
+  if (rig.nodes.upperChest) sl(rig.nodes.upperChest, _I, 14, dt);
+  const bodyFwd = new THREE.Vector3().crossVectors(hipR, up).normalize();   // 몸 앞쪽(무릎이 반대로 꺾이지 않게 하는 기준)
+
+  // 팔이 몸통·머리를 뚫지 않게: 몸통은 타원 기둥, 머리는 구로 단순화해서 팔꿈치·손이 안쪽에 있으면 바깥으로 밀어낸다(캐릭터 크기에 맞춤)
+  const sc = S.height / 1.6, wpos = (nd) => V(nd.matrixWorld.elements[12], nd.matrixWorld.elements[13], nd.matrixWorld.elements[14]);
+  const bodyA = wpos(hips), bodyB = wpos(rig.nodes.neck || rig.nodes.head), headC = wpos(rig.nodes.head).addScaledVector(up, 0.08 * sc);
+  const RX = 0.145 * sc, RZ = 0.105 * sc, RH = 0.12 * sc;
+  const pushBody = (p) => {
+    const ab = bodyB.clone().sub(bodyA), l2 = ab.lengthSq(); if (l2 < 1e-6) return;
+    const t = p.clone().sub(bodyA).dot(ab) / l2; if (t < -0.15 || t > 1.05) return;
+    const c = bodyA.clone().addScaledVector(ab, clamp(t, 0, 1)), d = p.clone().sub(c);
+    const dx = d.dot(hipR), dz = d.dot(bodyFwd), r = Math.hypot(dx / RX, dz / RZ); if (r >= 1) return;
+    const nx = r < 1e-3 ? 0 : dx / RX / r, nz = r < 1e-3 ? 1 : dz / RZ / r;
+    p.copy(c).addScaledVector(hipR, nx * RX).addScaledVector(bodyFwd, nz * RZ).addScaledVector(up, d.dot(up));
+  };
+  const pushHead = (p) => { const d = p.clone().sub(headC), l = d.length(); if (l < RH) { if (l < 1e-4) d.set(0, 0, 1); p.copy(headC).addScaledVector(d.normalize(), RH); } };
+
+  // 위치: 좌우 이동 + 점프/쭈그리기
+  if (N) {
+    const nx = (N[11].x + N[12].x) / 2, ny = (N[11].y + N[12].y) / 2;
+    if (S.baseY === undefined) S.baseY = ny; S.baseY += (ny - S.baseY) * Math.min(1, dt * 0.5);
+    S.px = damp(S.px || 0, (S.mirror ? -1 : 1) * clamp(nx - 0.5, -0.5, 0.5) * 2.2, 12, dt);
+    S.py = damp(S.py || 0, clamp(-(ny - S.baseY) * 1.4, -0.4, 0.35), 12, dt);
+    // 앞뒤: 어깨 폭이 화면에서 커지면(가까워지면) 캐릭터도 화면 쪽으로, 작아지면 뒤로. 몸이 옆을 보고 있어도 비율은 변하지 않는다(화면 폭 ÷ 실제 폭)
+    if (pxPerM) { if (!S.baseSc) S.baseSc = pxPerM; S.baseSc += (pxPerM - S.baseSc) * Math.min(1, dt * 0.25); S.pz = damp(S.pz || 0, clamp((pxPerM / S.baseSc - 1) * 1.1, -0.9, 0.9), 8, dt); }
+  } else { S.px = damp(S.px || 0, 0, 3, dt); S.py = damp(S.py || 0, 0, 3, dt); S.pz = damp(S.pz || 0, 0, 3, dt); }
+  hips.position.copy(rig.hipsRest).add(R(V(S.px, S.py + breathe * 0.004, S.pz || 0)));
+
+  // ── 팔 · 다리 ──
+  const DOWN = V(0, -1, 0), ARM = {};
+  for (const side of ['left', 'right']) {
+    const n = sideNames(side), I = LM[personSide(side)], C = rig.conf;
+    const cs = (a, b, f = vraw) => (pose ? smooth(0.12, 0.4, Math.min(f(a), f(b))) : 0);   // 화질이 나빠 '보임' 값이 낮아도 따라 한다
+    const dc = (cur, tgt, up, down) => damp(cur, tgt, tgt > cur ? up : down, dt);   // 올라갈 땐 빠르게, 내려갈 땐 천천히
+    C['arm' + side] = dc(C['arm' + side], cs(I.sh, I.el), 18, 5); C['fore' + side] = dc(C['fore' + side], cs(I.el, I.wr), 18, 5);
+    // 다리는 보이는 만큼만: 허벅지(엉덩이-무릎), 정강이(무릎-발목), 발(뒤꿈치-발끝)을 따로 신뢰도 계산
+    C['thigh' + side] = dc(C['thigh' + side], cs(I.hip, I.kn, vis), 14, 4); C['shin' + side] = dc(C['shin' + side], cs(I.kn, I.an, vis), 14, 4);
+    C['foot' + side] = dc(C['foot' + side], cs(I.heel, I.toe, vis) * C['shin' + side], 14, 4);
+
+    // 팔
+    let upT = pose ? D(I.sh, I.el).normalize() : REST_ARM[side].clone(), foT = pose ? D(I.el, I.wr).normalize() : REST_FORE[side].clone();
+    // (1) 관절 한계: 어깨는 뒤로 너무 젖혀지지 않고, 팔꿈치는 뒤로 꺾이지 않으며 약 146°까지만 접힌다
+    const bf = upT.dot(bodyFwd); if (bf < -0.7) upT.addScaledVector(bodyFwd, -0.7 - bf).normalize();
+    const cosA = clamp(upT.dot(foT), -1, 1), maxBend = 2.55;
+    if (Math.acos(cosA) > maxBend) foT = upT.clone().multiplyScalar(Math.cos(maxBend)).addScaledVector(foT.clone().addScaledVector(upT, -cosA).normalize(), Math.sin(maxBend));
+    const exF = foT.dot(bodyFwd) - upT.dot(bodyFwd); if (exF < -0.35) foT.addScaledVector(bodyFwd, -0.35 - exF).normalize();
+    let upM = REST_ARM[side].clone().lerp(upT, C['arm' + side]).normalize(), foM = REST_FORE[side].clone().lerp(foT, C['fore' + side]).normalize();
+    ARM[side] = { n, upM, foM };   // 몸·머리·반대 팔과 겹치지 않게 보정한 뒤(루프 아래) 한꺼번에 뼈에 적용한다
+
+    // 다리
+    const thT = pose ? D(I.hip, I.kn).normalize() : DOWN.clone(); let shT = pose ? D(I.kn, I.an).normalize() : DOWN.clone();
+    const ex = shT.dot(bodyFwd) - thT.dot(bodyFwd);                            // 무릎은 뒤로만 접힘(앞으로 꺾이면 보정)
+    if (ex > 0.12) shT.addScaledVector(bodyFwd, -(ex - 0.12)).normalize();
+    const tf = thT.dot(bodyFwd); if (tf < -0.45) thT.addScaledVector(bodyFwd, -0.45 - tf).normalize();   // 다리를 뒤로 너무 젖히지 않음
+    const sgn = side === 'left' ? 1 : -1;                                       // 두 다리가 서로 과하게 꼬여 겹치지 않게
+    for (const v3 of [thT, shT]) { const lat = v3.dot(hipR) * sgn; if (lat < -0.25) v3.addScaledVector(hipR, sgn * (-0.25 - lat)).normalize(); }
+    aimBone(rig, n.upperLeg, R(DOWN.clone().lerp(thT, C['thigh' + side]).normalize()), 22, dt);
+    aimBone(rig, n.lowerLeg, R(DOWN.clone().lerp(shT, C['shin' + side]).normalize()), 22, dt);
+    const toe = pose ? D(I.heel, I.toe) : V(0, 0, 1); toe.y *= 0.8; toe.normalize();
+    aimBone(rig, n.foot, R(V(0, -0.25, 1).normalize().lerp(toe, C['foot' + side]).normalize()), 14, dt);
+  }
+  // ── 팔이 몸통·머리·반대 팔을 뚫지 않게 ──
+  // 팔을 [어깨→팔꿈치→손목→손끝] 선으로 보고, 선 위 여러 점이 몸통(타원 기둥)·머리(구)·반대 팔 안에 들어가면 바깥으로 밀어낸 뒤 뼈 길이를 다시 맞춘다(몇 번 반복).
+  {
+    if (rig.handLen === undefined) { rig.handLen = 0.16 * sc; try { S.vrm.scene.updateMatrixWorld(true); const m = rig.nodes.leftMiddleDistal, h = rig.nodes.leftHand; if (m && h && S.n <= 2) rig.handLen = wpos(m).distanceTo(wpos(h)) + 0.025 * sc; } catch (e) {} }
+    const E = {}, rl = 0.03 * sc, g = (t) => 1 / (t * t + (1 - t) * (1 - t));
+    for (const side of ['left', 'right']) {
+      const a = ARM[side], nU = a && rig.nodes[a.n.upperArm]; if (!nU || !rig.len[side]) continue;
+      const L1 = rig.len[side].upper, L2 = rig.len[side].fore, L3 = rig.handLen, sh = wpos(nU);
+      const e = sh.clone().addScaledVector(a.upM, L1), w = e.clone().addScaledVector(a.foM, L2), t = w.clone().addScaledVector(a.foM, L3);
+      E[side] = { a, sh, e, w, t, L1, L2, L3 };
+    }
+    const axA = bodyA.clone().addScaledVector(up, -0.25 * sc), axAB = bodyB.clone().sub(axA), axL2 = axAB.lengthSq() || 1;
+    const pushOut = (p) => {
+      const d0 = p.clone().sub(axA), tt = d0.dot(axAB) / axL2;
+      if (tt > -0.1 && tt < 1.1) {
+        const c = axA.clone().addScaledVector(axAB, clamp(tt, 0, 1)), d = p.clone().sub(c), rx = RX + rl, rz = RZ + rl, dx = d.dot(hipR), dz = d.dot(bodyFwd), r = Math.hypot(dx / rx, dz / rz);
+        if (r < 1) { const nx = r < 1e-3 ? 0 : dx / rx / r, nz = r < 1e-3 ? 1 : dz / rz / r; return c.addScaledVector(hipR, nx * rx).addScaledVector(bodyFwd, nz * rz).addScaledVector(up, d.dot(up)).sub(p); }
+      }
+      const d = p.clone().sub(headC), l = d.length(), rh = RH + rl; if (l < rh) { if (l < 1e-4) d.copy(bodyFwd); return d.normalize().multiplyScalar(rh - l); }
+      return null;
+    };
+    const samples = (o) => [[o, 'u', 0.5], [o, 'u', 1], [o, 'f', 0.25], [o, 'f', 0.5], [o, 'f', 0.75], [o, 'f', 1], [o, 'h', 0.5], [o, 'h', 1]];
+    const posOf = (o, k, t) => (k === 'u' ? o.sh.clone().lerp(o.e, t) : k === 'f' ? o.e.clone().lerp(o.w, t) : o.w.clone().lerp(o.t, t));
+    const give = (o, k, t, v) => { if (k === 'u') o.e.addScaledVector(v, 1); else if (k === 'f') { const q = g(t); o.e.addScaledVector(v, (1 - t) * q); o.w.addScaledVector(v, t * q); } else { const q = g(t); o.w.addScaledVector(v, (1 - t) * q); o.t.addScaledVector(v, t * q); } };
+    const rebuild = (o) => { o.e = o.sh.clone().addScaledVector(o.e.clone().sub(o.sh).normalize(), o.L1); o.w = o.e.clone().addScaledVector(o.w.clone().sub(o.e).normalize(), o.L2); o.t = o.w.clone().addScaledVector(o.t.clone().sub(o.w).normalize(), o.L3); };
+    const sides = Object.keys(E);
+    if (sides.length) for (let it = 0; it < 8; it++) {
+      for (const sd of sides) { const o = E[sd]; for (const [, k, t] of samples(o)) { const v = pushOut(posOf(o, k, t)); if (v) give(o, k, t, v); } rebuild(o); }
+      if (E.left && E.right) {   // 두 팔이 서로 뚫지 않게(팔짱·손뼉)
+        const Ls = samples(E.left).slice(2), Rs = samples(E.right).slice(2);
+        for (const [, kl, tl] of Ls) { const pl = posOf(E.left, kl, tl); for (const [, kr, tr] of Rs) { const pr = posOf(E.right, kr, tr), d = pl.clone().sub(pr), l = d.length(), need = 2 * rl + 0.01 * sc;
+          if (l < need) { if (l < 1e-4) d.copy(hipR).multiplyScalar(-1); d.normalize().multiplyScalar((need - l) / 2); give(E.left, kl, tl, d); give(E.right, kr, tr, d.clone().multiplyScalar(-1)); } } }
+        rebuild(E.left); rebuild(E.right);
+      }
+    }
+    for (const side of ['left', 'right']) {
+      const a = ARM[side]; if (!a) continue; const o = E[side];
+      if (o) { a.upM = o.e.clone().sub(o.sh).normalize(); a.foM = o.w.clone().sub(o.e).normalize(); }
+      const n = a.n;
+      if (rig.nodes[n.shoulder] && rig.rest[n.shoulder]) {                       // 팔을 올리면 어깨(쇄골)도 같이 따라 올라가서 어깨 모양이 덜 찌그러진다
+        const lift = smooth(-0.1, 0.8, a.upM.y) * 0.35;
+        aimBone(rig, n.shoulder, rig.rest[n.shoulder].clone().lerp(R(a.upM.clone()), lift).normalize(), 10, dt);
+      }
+      aimBone(rig, n.upperArm, R(a.upM.clone()), 26, dt);
+      aimBone(rig, n.lowerArm, R(a.foM.clone()), 28, dt, rig.twist[side]);
+    }
+  }
+  // 다리가 인식되면 전신, 안 보이면 상반신으로 확대
+  S.upperOnly = damp(S.upperOnly, pose ? 1 - smooth(0.2, 0.7, Math.max(rig.conf.shinleft, rig.conf.shinright)) : 0, 2.5, dt);
+
+  // 접지: 가장 낮은 발이 바닥에 닿도록(런지·쭈그리기), 점프 중엔 제외. 비싼 계산이라 3프레임에 한 번만 측정.
+  {
+    if (S.n % 3 === 0) {
+      let want = 0;
+      if (pose && (S.py || 0) < 0.1 && Math.min(rig.conf.shinleft, rig.conf.shinright) > 0.5) {
+        S.vrm.scene.updateMatrixWorld(true);
+        let minY = 1e9; for (const nm of ['leftFoot', 'rightFoot', 'leftToes', 'rightToes']) if (rig.nodes[nm]) minY = Math.min(minY, rig.nodes[nm].getWorldPosition(V()).y);
+        if (minY < 1e8) want = -(minY - rig.footRestY);
+      }
+      rig.groundWant = clamp(want, -0.5, 0.15);
+    }
+    rig.ground = damp(rig.ground, rig.groundWant, rig.groundWant ? 8 : 3, dt);
+    hips.position.add(R(V(0, rig.ground, 0)));
+  }
+
+  // ── 손 · 손가락 ── (몸 인식으로 찾은 손목 위치에서 잘라 인식한 손은 어느 쪽 손인지 이미 정해져 있다)
+  const found = { left: null, right: null };
+  const hl = (tr && tr.hands) || [];
+  for (const h of hl) if (h.side) found[avatarSide(h.side)] = h;
+  if (pose) {
+    const cands = [];
+    for (const h of hl) if (!h.side) for (const avs of ['left', 'right']) {
+      if (found[avs]) continue; const wr = N[LM[personSide(avs)].wr];
+      const d = Math.hypot(h.norm[0].x - wr.x, h.norm[0].y - wr.y); if (d < 0.3 && (wr.visibility ?? 1) > 0.2) cands.push({ h, avs, d });
+    }
+    cands.sort((a, b) => a.d - b.d); const used = new Set();
+    for (const c of cands) if (!found[c.avs] && !used.has(c.h)) { found[c.avs] = c.h; used.add(c.h); }
+  }
+  for (const side of ['left', 'right']) {
+    const n = sideNames(side), h = found[side], handNode = rig.nodes[n.hand];
+    rig.handW[side] = damp(rig.handW[side], h ? 1 : 0, h ? 16 : 8, dt);
+    const w = rig.handW[side], hb = rig.handBasis[side], hr = rig.hrest[side];
+    let hw = null, T = null;
+    if (h && hb && hr && handNode) {
+      hw = h.world.map((p) => R(Tv(p.x, p.y, p.z)));
+      const F = hw[9].clone().sub(hw[0]).normalize(), L = hw[5].clone().sub(hw[17]); L.addScaledVector(F, -L.dot(F)).normalize();
+      T = { F, L, N: new THREE.Vector3().crossVectors(F, L).normalize() };
+      _m.makeBasis(T.F, T.L, T.N); const Qh = new THREE.Quaternion().setFromRotationMatrix(_m).multiply(hb.clone().invert());
+      // 손목 비틀림은 아래팔과 나눠서(캔디 포장지처럼 손목만 꼬이는 것 방지)
+      const a = rig.rest[n.lowerArm], loc = parentRigQ(handNode, rig).clone().invert().multiply(Qh);
+      let ang = 2 * Math.atan2(loc.x * a.x + loc.y * a.y + loc.z * a.z, loc.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI;
+      rig.twist[side] = damp(rig.twist[side], clamp((ang + rig.twist[side]) * 0.5, -1.3, 1.3), 10, dt);
+      setBone(rig, n.hand, Qh, 24, dt, 1.2);                                  // 손목 꺾임 한계
+    } else {
+      rig.twist[side] = damp(rig.twist[side], 0, 6, dt);
+      if (handNode) sl(handNode, _I, 10, dt);
+    }
+
+    // 손을 안 읽는 중이면(기본 모드) 손가락이 힘 뺀 자세로 자리 잡은 뒤에는 매 프레임 계산을 건너뛴다
+    rig.relaxN = rig.relaxN || { left: 0, right: 0 };
+    const idleHand = !h && rig.handW[side] < 0.01; rig.relaxN[side] = idleHand ? rig.relaxN[side] + 1 : 0;
+    if (idleHand && rig.relaxN[side] > 90) continue;
+    // 손가락(엄지 제외): "관절이 굽혀진 각도"만 읽어서 한 방향으로만 접히게 → 뒤틀리거나 이상하게 꺾이지 않는다
+    for (let fi = 0; fi < 4; fi++) {
+      let th = RELAXED, ph = 0;
+      if (T && w > 0.02) {
+        const base = 5 + fi * 4, c = T.N.clone().multiplyScalar(hr.s0);
+        const d1 = hw[base + 1].clone().sub(hw[base]), d2 = hw[base + 2].clone().sub(hw[base + 1]), d3 = hw[base + 3].clone().sub(hw[base + 2]);
+        const ang = (v) => Math.atan2(v.dot(c), v.dot(T.F)), a1 = ang(d1), a2 = ang(d2), a3 = ang(d3);
+        const tr3 = [clamp(a1, -0.3, 1.6), clamp(a2 - a1, -0.15, 2.0), clamp(a3 - a2, -0.15, 1.5)];
+        th = RELAXED.map((x, i) => x + (tr3[i] - x) * w);
+        ph = clamp(Math.atan2(d1.dot(T.L), d1.dot(T.F)), -0.4, 0.4) * w;
+      }
+      ['Proximal', 'Intermediate', 'Distal'].forEach((seg, i) => {
+        const bone = side + FINGERS[fi] + seg, node = rig.nodes[bone], r = rig.rest[bone]; if (!node || !hr) return;
+        const cR = hr.c0.clone().addScaledVector(r, -hr.c0.dot(r)).normalize(), lR = hr.l0.clone().addScaledVector(r, -hr.l0.dot(r)).normalize();
+        const cp = Math.cos(i === 0 ? ph : 0), t = th[i];
+        const d = r.clone().multiplyScalar(Math.cos(t) * cp).addScaledVector(cR, Math.sin(t) * cp).addScaledVector(lR, i === 0 ? Math.sin(ph) : 0).normalize();
+        sl(node, _tq.setFromUnitVectors(r, d), 30, dt);
+      });
+    }
+    // 엄지: 방향을 따라 하되 각도 제한을 둔다
+    const LIM = [0.9, 1.0, 1.1];
+    FB[side].slice(0, 3).forEach((f, i) => {
+      const node = rig.nodes[f.bone], rest = rig.rest[f.bone]; if (!node || !hr) return;
+      const axis = new THREE.Vector3().crossVectors(rest, hr.c0).normalize();
+      let local = new THREE.Quaternion().setFromAxisAngle(axis, 0.18);
+      if (hw && w > 0.02) {
+        const tracked = parentRigQ(node, rig).clone().invert().multiply(new THREE.Quaternion().setFromUnitVectors(rest, hw[f.b].clone().sub(hw[f.a]).normalize()));
+        local.slerp(limitAngle(tracked, LIM[i]), w);
+      }
+      sl(node, local, 28, dt);
+    });
+  }
+
+  // ── 머리 ── 얼굴이 인식되면 얼굴 방향을 쓰고, 아니면 몸(귀·코) 위치로 대신 추정한다.
+  const face = tr && tr.face;
+  const qh = new THREE.Quaternion(); let bodyHead = false;
+  if (face && face.q) {
+    qh.copy(face.q); if (S.mirror) qh.set(qh.x, -qh.y, -qh.z, qh.w);
+    // 처음 ~1초 동안의 평균 자세를 "정면"으로 자동 보정(카메라가 위/아래/옆에 있어도 OK)
+    if (!cal.done) {
+      if (cal.samples.length && cal.samples[0].angleTo(qh) > 0.5) { cal.samples.length = 0; cal.sum.set(0, 0, 0, 0); }
+      const s = qh.clone(); if (cal.samples.length && cal.sum.dot(s) < 0) s.set(-s.x, -s.y, -s.z, -s.w);
+      cal.samples.push(s); cal.sum.set(cal.sum.x + s.x, cal.sum.y + s.y, cal.sum.z + s.z, cal.sum.w + s.w);
+      if (cal.samples.length >= 25) { calQ.copy(cal.sum.clone().normalize()).invert(); cal.done = true; }
+    }
+  } else if (pose && vraw(7) > 0.4 && vraw(8) > 0.4 && vraw(0) > 0.4) {
+    const mid = D(7, 0).add(D(8, 0)).multiplyScalar(0.5);                         // 귀 중심 → 코
+    const earAvL = personSide('left') === 'L' ? 7 : 8, earAvR = 15 - earAvL;      // 캐릭터 왼쪽/오른쪽 귀에 해당하는 사람의 귀
+    const x = D(earAvR, earAvL).normalize();                                      // 캐릭터 +x(왼쪽) 방향
+    const z = mid.clone().addScaledVector(x, -mid.dot(x)).normalize(), y = new THREE.Vector3().crossVectors(z, x).normalize();
+    _m.makeBasis(x, y, z); qh.setFromRotationMatrix(_m);
+  } else if (pose) { qh.copy(qShW); bodyHead = true;                                 // 얼굴·귀가 안 보이면(뒤돌았을 때 등) 몸통이 향한 방향을 따른다
+  } else qh.setFromEuler(new THREE.Euler(Math.sin(idle.t * 0.5) * 0.05, Math.sin(idle.t * 0.7) * 0.15, 0));
+  rawHeadQ.copy(qh);
+  const target = bodyHead ? qh.clone() : calQ.clone().multiply(qh);
+  { // 머리는 몸통 기준으로 돌아가는 범위를 제한(몸이 돌아도 목이 꺾이지 않게)
+    const rel = qShW.clone().invert().multiply(target), e = new THREE.Euler().setFromQuaternion(rel, 'YXZ');
+    e.y = clamp(e.y, -1.3, 1.3); e.x = clamp(e.x, -0.8, 0.8); e.z = clamp(e.z, -0.6, 0.6); target.copy(qShW).multiply(new THREE.Quaternion().setFromEuler(e));
+  }
+  const neck = rig.nodes.neck, head = rig.nodes.head;
+  if (head) {
+    const total = parentRigQ(neck || head, rig).clone().invert().multiply(rig.Si.clone().multiply(target).multiply(rig.Sq));
+    const nq = new THREE.Quaternion().slerp(total, neck ? 0.4 : 0), hq = nq.clone().invert().multiply(total);
+    const k = 1 - Math.exp(-(16 + 40 * Math.min(0.6, head.quaternion.angleTo(hq))) * dt);
+    if (neck) { neck.quaternion.slerp(nq, k); RQ.delete(neck); } head.quaternion.slerp(hq, k);
+  }
+
+  // ── 표정 ──
+  const ex = S.vrm.expressionManager;
+  if (ex) {
+    const bsIn = face ? face.bs : null, g = (n) => (bsIn && bsIn[n]) || 0;
+    const sm = (k, v, rate) => (blend.bs[k] = damp(blend.bs[k] || 0, v, rate, dt));
+    const idleBlink = (idle.t % 3.8) > 3.65 ? 1 : 0;
+    const bl = bsIn ? g('eyeBlinkLeft') : idleBlink, br = bsIn ? g('eyeBlinkRight') : idleBlink;   // Left = 사람의 왼쪽 눈(실험으로 확인)
+    const [bAvL, bAvR] = S.mirror ? [br, bl] : [bl, br];
+    const smile = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2, jaw = g('jawOpen');
+    const set = (name, v) => { try { ex.setValue(name, clamp(v, 0, 1)); } catch (e2) {} };
+    set('blinkLeft', sm('bl', smooth(0.25, 0.75, bAvL), 32)); set('blinkRight', sm('br', smooth(0.25, 0.75, bAvR), 32));
+    set('aa', sm('aa', jaw * 1.15, 30)); set('oh', sm('oh', g('mouthFunnel') * 0.9, 22)); set('ou', sm('ou', g('mouthPucker'), 22));
+    set('ih', sm('ih', Math.max(0, (g('mouthStretchLeft') + g('mouthStretchRight')) / 2 * 0.9 - jaw * 0.5), 22));
+    set('happy', sm('hp', clamp((smile - 0.25) * 1.1, 0, 0.7) * (1 - jaw), 12));
+    set('surprised', sm('su', clamp(((g('eyeWideLeft') + g('eyeWideRight')) / 2 + g('browInnerUp')) * 0.7 + jaw * 0.3 - 0.35, 0, 1), 14));
+    set('angry', sm('an', clamp(((g('browDownLeft') + g('browDownRight')) / 2 - 0.35) * 1.5, 0, 0.8), 10));
+    set('sad', sm('sd', clamp((g('mouthFrownLeft') + g('mouthFrownRight')) / 2 * 1.2 - 0.15, 0, 0.8), 10));
+    const gx = ((g('eyeLookInLeft') - g('eyeLookOutLeft')) + (g('eyeLookOutRight') - g('eyeLookInRight'))) / 2 * (S.mirror ? 1 : -1);
+    const gy = ((g('eyeLookUpLeft') + g('eyeLookUpRight')) - (g('eyeLookDownLeft') + g('eyeLookDownRight'))) / 2;
+    blend.gaze.x = damp(blend.gaze.x, clamp(gx * 1.6, -1, 1), 18, dt); blend.gaze.y = damp(blend.gaze.y, clamp(gy * 1.6, -1, 1), 18, dt);
+    if (S.vrm.lookAt) {
+      if (!S.lookTarget) { S.lookTarget = new THREE.Object3D(); scene.add(S.lookTarget); }
+      const hp = head ? head.getWorldPosition(V()) : V(0, 1.4, 0);
+      S.lookTarget.position.set(hp.x + blend.gaze.x * 0.6, hp.y + blend.gaze.y * 0.4, hp.z + 2); S.vrm.lookAt.target = S.lookTarget;
+    }
+  }
+}
+
+// ───────────────────────── 추적(MediaPipe) ─────────────────────────
+// 정확도를 위한 구성
+//  · 몸: pose_landmarker_full(lite 보다 정확)
+//  · 얼굴/손: 몸 인식으로 머리·손목 위치를 찾아 그 부분만 잘라서(확대) 인식 → 멀리 서 있어도 인식되고, 어느 사람/어느 손인지 헷갈리지 않음
+//  · 전체 화면 인식도 함께 돌려서 몸이 안 잡힐 때 보완
+//  · 모든 좌표에 One-Euro 필터(떨림 제거, 빠른 동작은 지연 없이 통과)
+class OneEuro {
+  constructor(minCut = 1.2, beta = 0.5, dCut = 1) { this.minCut = minCut; this.beta = beta; this.dCut = dCut; this.t = null; }
+  filter(x, t) {
+    if (this.t === null) { this.t = t; this.x = x; this.dx = 0; return x; }
+    const dt = Math.max(1e-3, t - this.t), a = (c) => 1 / (1 + (1 / (2 * Math.PI * c)) / dt);
+    this.dx += a(this.dCut) * ((x - this.x) / dt - this.dx);
+    this.x += a(this.minCut + this.beta * Math.abs(this.dx)) * (x - this.x); this.t = t; return this.x;
+  }
+}
+const mkF = (n, c, b, d = 1) => Array.from({ length: n }, () => new OneEuro(c, b, d));
+const video = $('cam');
+const tk = { m: {}, latest: { pose: null, hands: null, face: null, handCrop: { L: null, R: null }, faceCrop: null }, last: {}, ts: {}, cost: { pose: 14, face: 10, handL: 8, handR: 8, hands: 10, faceVid: 10 }, fps: {}, cnt: {}, t0: performance.now(), ready: false, on: false, vt: -1, delegate: '?', vw: 640, vh: 480, filt: {}, slow: 1, worker: false };
+const crop = document.createElement('canvas'); crop.width = crop.height = 256; const cctx = crop.getContext('2d');
+
+async function initLegacy() {   // 워커를 못 쓰는 환경용 대체 경로(메인 스레드에서 인식)
+  const vision = await FilesetResolver.forVisionTasks(MP_BASE);
+  const make = async (kind, Cls, urls, opts, mode = 'VIDEO') => {
+    for (const url of [].concat(urls)) for (const delegate of ['GPU', 'CPU']) {
+      try { const m = await Cls.createFromOptions(vision, { baseOptions: { ...(await modelOpt(url)), delegate }, runningMode: mode, ...opts }); if (kind === 'pose') tk.delegate = delegate + (url.includes('full') ? '·full' : '·lite'); return m; }
+      catch (e) { console.warn('모델 생성 실패', kind, delegate, e); }
+    }
+    return null;
+  };
+  tk.m.pose = await make('pose', PoseLandmarker, POSE_URLS, { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });   // 큰 관절만(얼굴·손 모델은 만들지 않음)
+  if (!tk.m.pose) throw new Error('몸 인식 모델을 만들지 못했어요');
+  tk.ready = true;
+}
+
+async function startCamera(deviceId) {
+  if (tk.stream) tk.stream.getTracks().forEach((t) => t.stop());
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error(isSecureContext ? '이 브라우저는 카메라를 지원하지 않아요.' : '카메라는 https 또는 localhost 주소에서만 쓸 수 있어요.');
+  // 해상도가 높을수록 멀리 있는 얼굴·손이 잘 잡힌다
+  const base = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } };   // 프레임이 많을수록 빠른 동작을 덜 놓치고 지연도 줄어든다(지원하지 않는 카메라는 알아서 낮은 값으로)
+  const tries = deviceId ? [{ ...base, deviceId: { exact: deviceId } }, base] : [{ ...base, facingMode: 'user' }, base];
+  let err; for (const v of tries) { try { tk.stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); break; } catch (e) { err = e; } }
+  if (!tk.stream) throw err;
+  video.srcObject = tk.stream; await new Promise((r) => { video.onloadedmetadata = r; setTimeout(r, 2500); });
+  try { await video.play(); } catch (e) {}
+  tk.on = true; tk.vt = -1; tk.vw = video.videoWidth || 640; tk.vh = video.videoHeight || 480; watchFrames();
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); S.cams = cams;
+  S.camId = tk.stream.getVideoTracks()[0]?.getSettings().deviceId; $('bCam').classList.toggle('hidden', cams.length < 2);
+}
+
+// 여러 명이 있으면 카메라에 가장 가까운(화면에서 가장 크게 보이는) 사람 한 명만 따라 한다.
+// 다른 사람과 크기가 비슷할 때 왔다 갔다 하지 않도록, 지금 따라 하던 사람이 계속 보이면 확실히 더 가까운 사람이 나타날 때만 바꾼다.
+const POSE_KEYS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+function personInfo(lm, i) {
+  let x0 = 9, x1 = -9, y0 = 9, y1 = -9, n = 0, sx = 0, sy = 0;
+  for (const k of POSE_KEYS) { const p = lm[k]; if ((p.visibility ?? 1) < 0.4) continue; n++; sx += p.x; sy += p.y; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  return { i, n, w: n ? x1 - x0 : 0, size: n < 3 ? 0 : Math.hypot((x1 - x0) * tk.vw, (y1 - y0) * tk.vh), c: n ? { x: sx / n, y: sy / n } : { x: 0.5, y: 0.5 } };
+}
+// 여러 명일 때 누구를 따라 할지: 한 번 정하면 계속 그 사람을 따라간다(지나가는 사람이 끼어들어도 안 뺏김).
+// 처음 고를 때는 "가운데에 가깝고 큰(가까운) 사람"을 우선한다. 다른 사람이 오래(0.8초) 훨씬 더 가운데·앞에 있을 때만 바꾼다.
+function pickPerson(list, now) {
+  const info = list.map(personInfo).filter((o) => o.size > 0);
+  if (!info.length) return 0;
+  const score = (o) => { const center = Math.max(0, 1 - Math.abs(o.c.x - 0.5) / 0.5); return o.size * (0.35 + 0.65 * center * center); };
+  info.forEach((o) => { o.sc = score(o); });
+  let best = info.reduce((a, b) => (b.sc > a.sc ? b : a));
+  const prev = tk.who, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); let keep = false;
+  if (prev && now - prev.t < 1500) {
+    // 지금 따라 하는 사람: 위치가 가깝고 크기가 비슷한 사람
+    const cand = info.filter((o) => dist(o.c, prev.c) < 0.3 && o.size > prev.size * 0.55 && o.size < prev.size * 1.8).sort((a, b) => dist(a.c, prev.c) - dist(b.c, prev.c))[0];
+    if (cand) {
+      keep = true;
+      if (cand !== best && best.sc > cand.sc * 1.8) { tk.swT = tk.swT || now; if (now - tk.swT < 800) best = cand; else tk.swT = 0; }   // 훨씬 더 나은 사람이 0.8초 이상 계속될 때만 교체
+      else { tk.swT = 0; best = cand; }
+    }
+  }
+  if (!keep || (prev && dist(best.c, prev.c) >= 0.3)) { tk.swT = 0; tk.filt = {}; tk.latest.faceCrop = null; tk.latest.face = null; tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null }; S.baseY = undefined; S.swap = false; S.yawA = undefined; S.lastTorso = null; }   // 사람이 바뀌면 필터·이전 결과 초기화
+  tk.who = { c: best.c, t: now, size: best.size, w: best.w }; return best.i;
+}
+
+// 필터 도우미
+function filterLms(key, lms, t, c, b, withVis = true, d = 1) {
+  let F = tk.filt[key];
+  if (!F || t - F.t > 0.6 || F.n !== lms.length) F = tk.filt[key] = { t, n: lms.length, x: mkF(lms.length, c, b, d), y: mkF(lms.length, c, b, d), z: mkF(lms.length, c, b, d), v: new Array(lms.length).fill(null) };
+  F.t = t;
+  const sl = tk.slow ?? 1; if (sl < 0.999 || F.sl !== sl) { F.sl = sl; for (let i = 0; i < lms.length; i++) F.x[i].minCut = F.y[i].minCut = F.z[i].minCut = c * sl; }
+  return lms.map((p, i) => ({ x: F.x[i].filter(p.x, t), y: F.y[i].filter(p.y, t), z: F.z[i].filter(p.z, t), visibility: withVis ? (F.v[i] = F.v[i] === null ? (p.visibility ?? 1) : F.v[i] + 0.6 * ((p.visibility ?? 1) - F.v[i])) : undefined }));
+}
+function faceResult(r, t, mapNorm, idx = 0) {
+  if (!r.faceLandmarks?.length) return null;
+  let F = tk.filt.face; if (!F || t - F.t > 0.8) F = tk.filt.face = { t, q: mkF(4, 3.0, 12), bs: {} }; F.t = t;
+  const bs = {}; for (const c of (r.faceBlendshapes?.[idx]?.categories || [])) { const k = c.categoryName; const fast = k.startsWith('eyeBlink') || k === 'jawOpen'; (F.bs[k] || (F.bs[k] = new OneEuro(fast ? 6 : 3.5, fast ? 20 : 10))); bs[k] = F.bs[k].filter(c.score, t); }
+  let q = null; const m = r.facialTransformationMatrixes?.[idx];
+  if (m) {
+    const qq = new THREE.Quaternion(); new THREE.Matrix4().fromArray(m.data).decompose(V(), qq, V());
+    if (F.prev && F.prev.dot(qq) < 0) qq.set(-qq.x, -qq.y, -qq.z, -qq.w);
+    qq.set(F.q[0].filter(qq.x, t), F.q[1].filter(qq.y, t), F.q[2].filter(qq.z, t), F.q[3].filter(qq.w, t)).normalize(); F.prev = qq.clone(); q = qq;
+  }
+  return { bs, q, norm: mapNorm ? r.faceLandmarks[idx].map(mapNorm) : r.faceLandmarks[idx], t: t * 1000 };
+}
+function handResult(key, lm, wl, t, mapNorm, side) {
+  const world = filterLms('hw' + key, wl, t, 3.0, 14, false), norm = filterLms('hn' + key, lm.map(mapNorm || ((p) => p)), t, 3.0, 10, false);
+  return { norm, world, side, t: t * 1000 };
+}
+
+// 몸 인식 결과에서 머리/손목 확대 영역 계산(원본 영상 픽셀 좌표)
+function headRect() {
+  const P = tk.latest.pose; if (!P || performance.now() - P.t > 500) return null;
+  if ((P.norm[0].visibility ?? 1) < 0.4) return null;
+  const pts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => P.norm[i]);
+  const xs = pts.map((p) => p.x * tk.vw), ys = pts.map((p) => p.y * tk.vh);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  const size = clamp(Math.max(w, h) * 2.3, 140, Math.min(tk.vw, tk.vh));
+  return { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, size };
+}
+function handRect(p) { // p: 'L' | 'R' (사람 기준)
+  const P = tk.latest.pose; if (!P || performance.now() - P.t > 500) return null;
+  const I = LM[p], E = P.norm[I.el], Wr = P.norm[I.wr]; if (Math.min(E.visibility ?? 1, Wr.visibility ?? 1) < 0.4) return null;
+  const ex = E.x * tk.vw, ey = E.y * tk.vh, wx = Wr.x * tk.vw, wy = Wr.y * tk.vh, len = Math.hypot(wx - ex, wy - ey);
+  const size = clamp(len * 1.7, 150, Math.min(tk.vw, tk.vh) * 0.8);
+  return { cx: wx + (wx - ex) * 0.3, cy: wy + (wy - ey) * 0.3, size };
+}
+// 화질이 나쁜 카메라 대응: 어둡거나 너무 밝거나 대비가 낮거나 해상도가 낮으면, 밝기·대비를 자동으로 맞춘 화면을 AI 에 넣는다(좋은 카메라면 원본 그대로 쓰고 추가 비용 없음)
+const enh = { on: false, filter: 'none', c: document.createElement('canvas'), t: document.createElement('canvas'), last: -1e9, info: '' };
+enh.ctx = enh.c.getContext('2d'); enh.t.width = 32; enh.t.height = 18; enh.tctx = enh.t.getContext('2d', { willReadFrequently: true });
+function prepFrame(now) {
+  if (now - enh.last > 1500) {
+    enh.last = now;
+    try {
+      enh.tctx.drawImage(video, 0, 0, 32, 18); const d = enh.tctx.getImageData(0, 0, 32, 18).data, n = d.length / 4; let s1 = 0, s2 = 0;
+      for (let i = 0; i < d.length; i += 4) { const l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255; s1 += l; s2 += l * l; }
+      const m = s1 / n, sd = Math.sqrt(Math.max(0, s2 / n - m * m));
+      const gain = clamp(0.5 / Math.max(0.06, m), 0.75, 2.6), con = sd < 0.12 ? clamp(0.17 / Math.max(0.04, sd), 1, 1.8) : 1;
+      enh.on = m < 0.38 || m > 0.78 || sd < 0.1 || tk.vh < 400;
+      enh.filter = `brightness(${gain.toFixed(2)}) contrast(${con.toFixed(2)}) saturate(1.05)`; enh.info = `${enh.on ? 'ON' : 'off'} L${m.toFixed(2)} σ${sd.toFixed(2)}`;
+    } catch (e) { enh.on = false; }
+  }
+  if (enh.on) {
+    try { const w = tk.vw < 640 ? 640 : Math.min(tk.vw, 960), h = Math.round(w * tk.vh / tk.vw); if (enh.c.width !== w || enh.c.height !== h) { enh.c.width = w; enh.c.height = h; } enh.ctx.filter = enh.filter; enh.ctx.drawImage(video, 0, 0, w, h); }
+    catch (e) { enh.on = false; }
+  }
+}
+const src = () => (enh.on ? enh.c : video);
+function drawCrop(r) { cctx.imageSmoothingQuality = 'high'; cctx.filter = enh.on ? enh.filter : 'none'; cctx.fillStyle = '#000'; cctx.fillRect(0, 0, 256, 256); cctx.drawImage(video, r.cx - r.size / 2, r.cy - r.size / 2, r.size, r.size, 0, 0, 256, 256); }
+const mapper = (r) => (p) => ({ x: (r.cx - r.size / 2 + p.x * r.size) / tk.vw, y: (r.cy - r.size / 2 + p.y * r.size) / tk.vh, z: p.z });
+
+const INTERVAL = { pose: 0, face: 22, handL: 22, handR: 22, hands: 100, faceVid: 80 };
+
+// 자동 최적화: 화면이 계속 느리면 단계적으로 가볍게(1 렌더 해상도·보완 인식 줄임 → 2 가벼운 몸 모델·인식 빈도 절반 → 3 해상도 더 낮춤)
+const Qs = { level: 0, low: 0 };
+async function swapPoseLite() {
+  if (!POSE_URLS[1]) return;
+  if (tk.worker) {   // 워커 경로: 몸 워커에 가벼운 모델을 새로 만들게 한다(끝나면 교체)
+    try { const r = await sendInit(W.body, [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, sources: await modelSources([POSE_URLS[1]]) }]); if (!r.failed.length) { tk.ts.pose = 0; tk.delegate = (r.used.pose || tk.delegate); } } catch (e) { console.warn('가벼운 몸 모델 교체 실패', e); }
+    return;
+  }
+  try {
+    const vision = await FilesetResolver.forVisionTasks(MP_BASE);
+    const m = await PoseLandmarker.createFromOptions(vision, { baseOptions: { ...(await modelOpt(POSE_URLS[1])), delegate: tk.delegate.startsWith('GPU') ? 'GPU' : 'CPU' }, runningMode: 'VIDEO', numPoses: 3, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+    try { tk.m.pose.close(); } catch (e) {} tk.m.pose = m; tk.ts.pose = 0; tk.delegate = tk.delegate.split('·')[0] + '·lite';
+  } catch (e) { console.warn('가벼운 몸 모델 교체 실패', e); }
+}
+function noOutline() {   // 캐릭터 윤곽선(검은 테두리) 그리기를 꺼서 그리는 양을 줄인다
+  try { if (S.vrm && S.vrm.materials) S.vrm.materials.forEach((m) => { if ('outlineWidthMode' in m) { m.outlineWidthMode = 'none'; m.needsUpdate = true; } }); } catch (e) { console.warn('윤곽선 끄기 실패', e); }
+}
+function degrade() {
+  Qs.level++;
+  if (Qs.level === 1) { S.prMul = 0.8; resize(); noOutline(); }
+  else if (Qs.level === 2) { INTERVAL.face = INTERVAL.handL = INTERVAL.handR = 66; }
+  else if (Qs.level === 3) { S.prMul = 0.6; resize(); }
+  toast('기기에 맞게 가볍게 바꿨어요');
+}
+function trackStep(now) {
+  if (!tk.ready || !tk.on || video.readyState < 2 || video.currentTime === tk.vt) return;
+  tk.vt = video.currentTime; tk.vw = video.videoWidth || tk.vw; tk.vh = video.videoHeight || tk.vh;
+  prepFrame(now);
+  const hasHead = !!headRect(), tasks = ['pose'];
+  if (hasHead) tasks.push('face');
+  if (!hasHead || !tk.latest.faceCrop || (Qs.level < 1 && now - tk.latest.faceCrop.t > 400) || now - tk.latest.faceCrop.t > 1500) tasks.push('faceVid');
+  for (const p of ['L', 'R']) if (handRect(p)) tasks.push('hand' + p);
+  const cropsOk = tk.latest.handCrop.L && tk.latest.handCrop.R && now - tk.latest.handCrop.L.t < 300 && now - tk.latest.handCrop.R.t < 300;
+  if (!cropsOk && (Qs.level < 1 || !tk.latest.pose)) tasks.push('hands');          // 경량 단계에선 몸이 잡히면 전체 화면 손 인식을 생략
+  const order = tasks.map((k) => ({ k, u: (now - (tk.last[k] || 0)) / Math.max(33, INTERVAL[k] || 33) })).sort((a, b) => b.u - a.u);   // 오래 못 돈 것부터(느린 기기에서도 몸·얼굴·손이 번갈아 돈다)
+  let spent = 0;
+  for (const { k, u } of order) {
+    if (u < 1 && INTERVAL[k] > 0) continue; if (spent > 0 && spent + tk.cost[k] > 38) continue;
+    const t0 = performance.now(); run(k, now); const d = performance.now() - t0;
+    tk.cost[k] = tk.cost[k] * 0.8 + d * 0.2; spent += d; tk.last[k] = now; tk.cnt[k] = (tk.cnt[k] || 0) + 1;
+  }
+  if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k of Object.keys(tk.cnt)) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
+}
+// 인식 결과 처리(워커 경로와 대체 경로가 같이 쓴다). r = MediaPipe 결과, R = 확대 영역(확대 인식일 때)
+function consume(kind, r, now, R) {
+  const t = now / 1000;
+  if (kind === 'pose') {
+    if (tk.focusX != null && r.landmarks?.length) {   // 사람을 눌러 골랐다면, 누른 위치에서 멀리 떨어진 사람(옆 사람이 띠 가장자리에 걸린 경우)은 무시한다
+      const ok = r.landmarks.filter((L) => { const o = personInfo(L, 0); return o.size > 0 && Math.abs(o.c.x - tk.focusX) < Math.max(0.2, tk.crop.w * 0.45); });
+      r = { ...r, landmarks: ok, worldLandmarks: r.worldLandmarks.filter((_, i) => ok.includes(r.landmarks[i])) };
+    }
+    if (r.landmarks?.length) { const k = pickPerson(r.landmarks, now);
+      { const L0 = r.landmarks[k]; let q = 0; for (const i of [11, 12, 13, 14, 15, 16, 23, 24]) q += (L0[i].visibility ?? 1); q /= 8; tk.slow += ((clamp((q - 0.35) / 0.4, 0.8, 1)) - tk.slow) * 0.1; }
+      tk.latest.pose = { norm: filterLms('pn', r.landmarks[k], t, 2.6, 18, true, 6), world: filterLms('pw', r.worldLandmarks[k], t, 2.2, 14, true, 6), t: now }; }
+    else if (tk.latest.pose && now - tk.latest.pose.t > 1000) tk.latest.pose = null;
+  } else if (kind === 'face') {
+    const f = faceResult(r, t, mapper(R)); if (f) tk.latest.faceCrop = f;
+  } else if (kind === 'faceVid') {
+    const fl = r.faceLandmarks || []; let idx = 0;
+    if (fl.length > 1) { // 여러 얼굴: 따라 하는 사람의 코에 가장 가까운 얼굴(몸이 안 잡히면 가장 큰 얼굴)
+      const P = tk.latest.pose, ref = P ? P.norm[0] : null, area = (l) => { let a = 9, b = -9; for (const p of l) { a = Math.min(a, p.x); b = Math.max(b, p.x); } return b - a; };
+      const score = (l) => (ref ? -Math.hypot(l[1].x - ref.x, l[1].y - ref.y) : area(l)); idx = fl.reduce((bi, l, i) => (score(l) > score(fl[bi]) ? i : bi), 0);
+    }
+    const f = faceResult(r, t, null, idx); if (f) tk.latest.face = f;
+  } else if (kind === 'handL' || kind === 'handR') {
+    const p = kind.slice(4);
+    if (r.landmarks?.length) tk.latest.handCrop[p] = handResult('c' + p, r.landmarks[0], r.worldLandmarks[0], t, mapper(R), p);
+    else if (tk.latest.handCrop[p] && now - tk.latest.handCrop[p].t > 500) tk.latest.handCrop[p] = null;
+  } else if (kind === 'hands') {
+    const list = (r.landmarks || []).map((lm, i) => ({ lm, wl: r.worldLandmarks[i] })).sort((a, b) => a.lm[0].x - b.lm[0].x);
+    if (list.length) tk.latest.hands = { list: list.map((h, i) => handResult('v' + i + list.length, h.lm, h.wl, t, null, null)), t: now };
+    else if (tk.latest.hands && now - tk.latest.hands.t > 500) tk.latest.hands = null;
+  }
+}
+function run(kind, now) {   // 대체 경로: 메인 스레드에서 직접 인식
+  tk.ts[kind] = Math.max((tk.ts[kind] || 0) + 1, Math.round(now));
+  try {
+    let r, R = null;
+    if (kind === 'pose') r = tk.m.pose.detectForVideo(src(), tk.ts[kind]);
+    else if (kind === 'face') { R = headRect(); if (!R || !tk.m.faceImg) return; drawCrop(R); r = tk.m.faceImg.detect(crop); }
+    else if (kind === 'faceVid') { if (!tk.m.faceVid) return; r = tk.m.faceVid.detectForVideo(src(), tk.ts[kind]); }
+    else if (kind === 'handL' || kind === 'handR') { R = handRect(kind.slice(4)); if (!R || !tk.m.handImg) return; drawCrop(R); r = tk.m.handImg.detect(crop); }
+    else if (kind === 'hands') { if (!tk.m.handVid) return; r = tk.m.handVid.detectForVideo(src(), tk.ts[kind]); }
+    consume(kind, r, now, R);
+  } catch (e) { if (!tk.warned) { console.warn('추적 오류', kind, e); tk.warned = true; } }
+}
+
+// ───────────────────────── 워커(별도 스레드)에서 인식 ─────────────────────────
+// 인식(AI)은 한 번에 수십 ms 걸린다. 화면을 그리는 스레드에서 돌리면 그동안 화면이 멈춰서 "끊김"이 생긴다.
+// 그래서 인식은 전부 워커에서 돌리고, 화면은 항상 부드럽게 그린다. 몸(워커1)과 얼굴·손(워커2)은 서로 병렬로 돈다.
+// 카메라 프레임이 오면 "가장 최신 프레임만" 보내고, 처리 중에 지나간 프레임은 버려서 지연이 쌓이지 않게 한다.
+const W = { body: null, detail: null, busy: { body: false, detail: false }, id: 0, meta: new Map(), avail: {}, errs: 0 };
+const workerSource = (bundle) => 'var exports = {}; var module = { exports: exports };\n' + 'importScripts(' + JSON.stringify(bundle) + ');\n' + `
+const MP = (module.exports && module.exports.FilesetResolver) ? module.exports : exports;
+const models = {};
+self.onmessage = async (e) => {
+  const m = e.data;
+  try {
+    if (m.type === 'init') {
+      const vision = await MP.FilesetResolver.forVisionTasks(m.wasm), failed = [];
+      for (const d of m.models) {
+        let lm = null, used = '';
+        for (const src of d.sources) for (const delegate of m.delegates) {
+          if (lm) break;
+          try {
+            const base = src.buffer ? { modelAssetBuffer: new Uint8Array(src.buffer) } : { modelAssetPath: src.url };
+            lm = await MP[d.cls].createFromOptions(vision, Object.assign({ baseOptions: Object.assign(base, { delegate: delegate }), runningMode: d.mode }, d.opts)); used = delegate + (src.url ? (src.url.indexOf('full') >= 0 ? '·full' : src.url.indexOf('lite') >= 0 ? '·lite' : '') : '');
+          } catch (err) { lm = null; }
+        }
+        if (!lm) { failed.push(d.key); continue; }
+        if (models[d.key]) { try { models[d.key].lm.close(); } catch (err) {} }
+        models[d.key] = { lm: lm, mode: d.mode, pick: d.pick, used: used };
+      }
+      self.postMessage({ type: 'ready', failed: failed, used: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.used])) });
+    } else if (m.type === 'run') {
+      const M = models[m.key], t0 = performance.now();
+      const r = M.mode === 'VIDEO' ? M.lm.detectForVideo(m.bitmap, m.ts) : M.lm.detect(m.bitmap);
+      if (m.bitmap.close) m.bitmap.close();
+      const out = {}; for (const k of M.pick) out[k] = r[k];
+      self.postMessage({ type: 'res', key: m.key, id: m.id, ms: performance.now() - t0, r: out });
+    }
+  } catch (err) { if (m.bitmap && m.bitmap.close) { try { m.bitmap.close(); } catch (e2) {} } self.postMessage({ type: 'err', id: m.id, msg: String(err && err.message || err) }); }
+};`;
+async function modelSources(urls) {   // 모델 파일을 워커에 어떻게 넘길지(주소 또는 바이트)
+  const out = [];
+  for (const u of urls) { const o = await modelOpt(u); out.push(o.modelAssetBuffer ? { buffer: o.modelAssetBuffer.buffer } : { url: new URL(o.modelAssetPath, location.href).href }); }
+  return out;
+}
+function sendInit(worker, models) {
+  const tr = []; for (const d of models) for (const s of d.sources) if (s.buffer) tr.push(s.buffer);
+  return new Promise((ok, no) => {
+    const h = (e) => { if (e.data.type === 'ready') { worker.removeEventListener('message', h); ok(e.data); } else if (e.data.type === 'err') { worker.removeEventListener('message', h); no(new Error(e.data.msg)); } };
+    worker.addEventListener('message', h); worker.onerror = (ev) => no(new Error('워커 오류: ' + (ev.message || '')));
+    worker.postMessage({ type: 'init', wasm: new URL(MP_BASE, location.href).href, delegates: ['GPU', 'CPU'], models }, tr);
+  });
+}
+const makeWorker = () => new Worker(URL.createObjectURL(new Blob([workerSource(new URL(MP_BUNDLE, location.href).href)], { type: 'text/javascript' })));
+async function initWorkers() {   // 기본: 몸 인식 워커 하나(가벼운 모델, 한 명)
+  if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') throw new Error('이 브라우저는 워커 인식을 지원하지 않아요');
+  W.body = makeWorker();
+  const bodyModels = [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }];   // 빠른 춤에서 흐려져도 놓치지 않게 문턱을 낮춤
+  const rb = await sendInit(W.body, bodyModels);
+  if (rb.failed.includes('pose')) throw new Error('몸 인식 모델을 만들지 못했어요');
+  tk.delegate = rb.used.pose || '?'; tk.worker = true;
+  W.body.onmessage = (e) => onWorkerMsg('body', e.data); W.body.onerror = (ev) => console.warn('워커 오류', ev.message);
+}
+async function enableDetail(part) {   // part: 'hands'(손가락) | 'face'(표정). 얼굴·손 워커는 처음 필요할 때 한 번만 만들고 모델만 더한다
+  const fopt = { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 };
+  const FP = ['faceLandmarks', 'faceBlendshapes', 'facialTransformationMatrixes'], HP = ['landmarks', 'worldLandmarks'];
+  if (!W.detail) { const w = makeWorker(); w.onmessage = (e) => onWorkerMsg('detail', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message); W.detail = w; }
+  const models = part === 'face' ? [
+    { key: 'faceImg', cls: 'FaceLandmarker', mode: 'IMAGE', pick: FP, opts: fopt, sources: await modelSources([FACE_URL]) },
+    { key: 'faceVid', cls: 'FaceLandmarker', mode: 'VIDEO', pick: FP, opts: { ...fopt, numFaces: 3 }, sources: await modelSources([FACE_URL]) },
+  ] : [
+    { key: 'handImg', cls: 'HandLandmarker', mode: 'IMAGE', pick: HP, opts: { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },   // 손목 주변 작은 영역만 보는 가벼운 손 인식
+  ];
+  const rd = await sendInit(W.detail, models);
+  for (const m of models) W.avail[m.key] = !rd.failed.includes(m.key);
+}
+async function addBody2() {   // 몸 인식 워커를 하나 더: 카메라 프레임을 번갈아 처리해서 갱신 횟수를 늘린다
+  if (W.body2 || !tk.worker || (navigator.hardwareConcurrency || 2) < 4) return;
+  const w = makeWorker(); w.onmessage = (e) => onWorkerMsg('body2', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message);
+  const rb = await sendInit(w, [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }]);
+  if (rb.failed.includes('pose')) { w.terminate(); return; }
+  W.body2 = w; W.busy.body2 = false; tk.ts.pose2 = 0;
+}
+const FOCUS_W = 0.42;   // 사람을 눌러 고른 뒤 보는 띠 폭(옆 사람이 덜 섞이게 더 좁게)
+const CENTER_W = 0.56;   // 처음 찾을 때 가운데 몇 %만 볼지(화면 가로 기준)
+// 보는 띠는 따라 하는 사람을 따라 움직이고, 팔다리를 벌리면 몸 폭에 맞춰 넓어진다. 사람을 놓치고 1.2초가 지나면 다시 가운데로 돌아간다.
+// 띠를 매 프레임 옮기면 AI 의 추적(이전 프레임 위치 기억)이 어긋나므로, 사람이 띠 가장자리 쪽으로 가거나 몸이 넓어질 때만 한 번에 옮긴다.
+tk.crop = { c: 0.5, w: CENTER_W };
+function updateCrop(now) {
+  const C = tk.crop, wh = tk.who, base = tk.focusX != null ? FOCUS_W : CENTER_W;
+  if (wh && now - wh.t < 1200 && wh.w) {
+    const need = clamp(wh.w * 1.7, base, 1);
+    if (need > C.w) C.w = need; else if (need < C.w * 0.7) C.w = Math.max(base, need * 1.15);
+    if (Math.abs(wh.c.x - C.c) > C.w * 0.18) C.c = wh.c.x;
+    if (tk.focusX != null) tk.focusX = wh.c.x;   // 누른 사람이 움직이면 위치를 따라간다(놓치면 마지막 위치에서 다시 찾는다)
+  } else if (tk.focusX != null) { C.c = tk.focusX; C.w = Math.max(base, Math.min(C.w, 0.6)); }
+  else { C.c = 0.5; C.w = CENTER_W; }
+  C.c = clamp(C.c, C.w / 2, 1 - C.w / 2); return C;
+}
+const KEY_OF = { pose: 'pose', face: 'faceImg', faceVid: 'faceVid', handL: 'handImg', handR: 'handImg', hands: 'handVid' };
+const bmp = (source, w, h) => createImageBitmap(source, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }).catch(() => createImageBitmap(source));
+function onVideoFrame(now) {   // 새 카메라 프레임이 올 때마다
+  if (!tk.ready || !tk.on || video.readyState < 2) return;
+  const m0 = performance.now();
+  tk.vw = video.videoWidth || tk.vw; tk.vh = video.videoHeight || tk.vh; tk.frameSeq = (tk.frameSeq || 0) + 1;
+  prepFrame(now); kick(now);
+  tk.mainMs = (tk.mainMs || 0) + performance.now() - m0;   // 인식 때문에 화면 스레드를 쓴 시간(진단용)
+}
+function kick(now) {   // 일할 수 있는 워커가 놀고 있으면 최신 프레임을 보낸다
+  for (const role of ['body', 'body2']) if (W[role] && !W.busy[role] && tk.bodySeq !== tk.frameSeq) dispatchBody(now, role);
+  if (!W.busy.detail && tk.detailSeq !== tk.frameSeq) dispatchDetail(now);
+}
+function dispatchBody(now, role = 'body') {
+  W.busy[role] = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, tsk = role === 'body' ? 'pose' : 'pose2', ts = Math.max((tk.ts[tsk] || 0) + 1, Math.round(now)); tk.ts[tsk] = ts;
+  // 화면 가운데 세로 띠만 AI 에 넘긴다: 옆에 서 있거나 지나가는 사람은 아예 보지 않고, 한 명만 찾으니 더 빠르다
+  const CR = updateCrop(now), cwF = CR.w, cw = Math.round(tk.vw * cwF), sx = Math.round(clamp(CR.c - cwF / 2, 0, 1 - cwF) * tk.vw), sh = Math.min(384, tk.vh), sw = Math.round(sh * cw / tk.vh);
+  createImageBitmap(src(), sx, 0, cw, tk.vh, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'medium' }).catch(() => createImageBitmap(src(), sx, 0, cw, tk.vh))
+    .then((b) => { W.meta.set(id, { kind: 'pose', t0: now, cx: sx / tk.vw, cs: cw / tk.vw }); W[role].postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy[role] = false; });
+}
+function dispatchDetail(now) {
+  if (!W.detail || (!S.hands && !S.face)) return;
+  const L = tk.latest, hasHead = !!headRect(), tasks = [];
+  if (S.face && hasHead && W.avail.faceImg) tasks.push('face');
+  if (S.face && W.avail.faceVid && (!hasHead || !L.faceCrop || (Qs.level < 1 && now - L.faceCrop.t > 400) || now - L.faceCrop.t > 1500)) tasks.push('faceVid');
+  for (const p of ['L', 'R']) if (S.hands && W.avail.handImg && handRect(p)) tasks.push('hand' + p);
+  const cropsOk = L.handCrop.L && L.handCrop.R && now - L.handCrop.L.t < 300 && now - L.handCrop.R.t < 300;
+  if (W.avail.handVid && !cropsOk && (Qs.level < 1 || !L.pose)) tasks.push('hands');
+  let best = null, bu = 0.999;   // 오래 못 돈 것부터
+  for (const k of tasks) { const u = (now - (tk.last[k] || 0)) / Math.max(16, INTERVAL[k] || 16); if (u > bu) { bu = u; best = k; } }
+  if (!best) return;
+  const id = ++W.id; tk.detailSeq = tk.frameSeq; tk.last[best] = now; W.busy.detail = true; let R = null, p;
+  if (best === 'face') { R = headRect(); drawCrop(R); p = createImageBitmap(crop); }
+  else if (best === 'handL' || best === 'handR') { R = handRect(best.slice(4)); drawCrop(R); p = createImageBitmap(crop); }
+  else p = bmp(src(), Math.min(640, tk.vw), Math.round(Math.min(640, tk.vw) * tk.vh / tk.vw));
+  const msg = { type: 'run', key: KEY_OF[best], id }; if (best === 'faceVid' || best === 'hands') msg.ts = tk.ts[best] = Math.max((tk.ts[best] || 0) + 1, Math.round(now));
+  p.then((b) => { msg.bitmap = b; W.meta.set(id, { kind: best, R, t0: now }); W.detail.postMessage(msg, [b]); }).catch(() => { W.busy.detail = false; });
+}
+function onWorkerMsg(role, m) {
+  if (m.type === 'err') { W.busy[role] = false; W.meta.delete(m.id); if (W.errs++ < 3) console.warn('인식 오류', m.msg); kick(performance.now()); return; }
+  if (m.type !== 'res') return;
+  const meta = W.meta.get(m.id); W.meta.delete(m.id); W.busy[role] = false; if (!meta) return;
+  if (meta.kind === 'pose') { if (meta.t0 < (tk.poseT0 || 0)) { kick(performance.now()); return; } tk.poseT0 = meta.t0; }   // 더 새로운 결과가 이미 처리됐으면 버림
+  const now = performance.now(), m0 = now; let r = m.r;
+  if (meta.kind === 'pose' && meta.cs && r.landmarks) for (const L of r.landmarks) for (const p of L) p.x = meta.cx + p.x * meta.cs;   // 가운데 띠 좌표 → 전체 화면 좌표
+  if (tk.hook) r = tk.hook(meta.kind, r) || r;
+  try { consume(meta.kind, r, now, meta.R); } catch (e) { if (!tk.warned) { console.warn('추적 오류', meta.kind, e); tk.warned = true; } }
+  tk.cnt[meta.kind] = (tk.cnt[meta.kind] || 0) + 1; tk.cost[meta.kind] = m.ms; tk.lat = (tk.lat || 0) * 0.9 + (now - meta.t0) * 0.1;   // lat: 프레임을 보낸 뒤 결과가 돌아오기까지 지연(ms)
+  if (now - tk.t0 > 1000) { const s = (now - tk.t0) / 1000; for (const k of Object.keys(tk.cnt)) { tk.fps[k] = tk.cnt[k] / s; tk.cnt[k] = 0; } tk.t0 = now; }
+  kick(now); tk.mainMs = (tk.mainMs || 0) + performance.now() - m0;
+}
+function watchFrames() {   // 카메라가 새 프레임을 줄 때마다 onVideoFrame 호출(지원하면 requestVideoFrameCallback, 아니면 화면 갱신 때마다 확인)
+  if (tk.watching || !tk.worker) return; tk.watching = true;
+  if (video.requestVideoFrameCallback) { const cb = () => { onVideoFrame(performance.now()); if (tk.on) video.requestVideoFrameCallback(cb); else tk.watching = false; }; video.requestVideoFrameCallback(cb); }
+  else { let lastT = -1; const poll = () => { if (!tk.on) { tk.watching = false; return; } if (video.currentTime !== lastT) { lastT = video.currentTime; onVideoFrame(performance.now()); } requestAnimationFrame(poll); }; requestAnimationFrame(poll); }
+}
+async function initTracker() {
+  try { await initWorkers(); tk.ready = true; $('bDetail').classList.remove('hidden'); setTimeout(() => { enableDetail('hands').catch((e) => console.warn('손 인식 준비 실패', e)); }, 300); setTimeout(() => { addBody2().catch((e) => console.warn('두 번째 몸 인식 준비 실패', e)); }, 1500); }
+  catch (e) { console.warn('워커 인식을 쓸 수 없어서 기본 방식으로 전환해요', e); tk.worker = false; for (const w of [W.body, W.detail]) { try { w && w.terminate(); } catch (e2) {} } W.body = W.detail = null; await initLegacy(); }
+}
+
+// ───────────────────────── 화면 갱신 ─────────────────────────
+const skel = $('skel'), sctx = skel.getContext('2d');
+const POSE_LINES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 29], [29, 31], [28, 30], [30, 32], [27, 31], [28, 32]];
+const HAND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+function drawSkeleton(tr) {
+  if (skel.width !== 320 || skel.height !== Math.round(320 * tk.vh / tk.vw)) { skel.width = 320; skel.height = Math.round(320 * tk.vh / tk.vw); }
+  const W = skel.width, Hh = skel.height; sctx.clearRect(0, 0, W, Hh); sctx.lineWidth = 2.5; sctx.lineCap = 'round';
+  if (tr.pose) { sctx.strokeStyle = '#ffe08a'; const p = tr.pose.norm; for (const [a, b] of POSE_LINES) { if ((p[a].visibility ?? 1) < 0.4 || (p[b].visibility ?? 1) < 0.4) continue; sctx.beginPath(); sctx.moveTo(p[a].x * W, p[a].y * Hh); sctx.lineTo(p[b].x * W, p[b].y * Hh); sctx.stroke(); } }
+  sctx.strokeStyle = '#7dffb0'; for (const hd of tr.hands) for (const [a, b] of HAND_LINES) { sctx.beginPath(); sctx.moveTo(hd.norm[a].x * W, hd.norm[a].y * Hh); sctx.lineTo(hd.norm[b].x * W, hd.norm[b].y * Hh); sctx.stroke(); }
+  if (tk.worker && tk.crop) { const C = tk.crop; sctx.save(); sctx.strokeStyle = tk.focusX != null ? '#ff6fa8' : 'rgba(255,255,255,.55)'; sctx.lineWidth = tk.focusX != null ? 3 : 1.5; sctx.setLineDash([8, 6]); sctx.strokeRect((C.c - C.w / 2) * W + 1, 1, C.w * W - 2, Hh - 2); sctx.restore(); }   // 지금 보고 있는 영역(눌러 고르면 분홍색)
+  if (tk.mark && performance.now() - tk.mark.t < 1200) { const k = (performance.now() - tk.mark.t) / 1200; sctx.save(); sctx.strokeStyle = `rgba(255,255,255,${1 - k})`; sctx.lineWidth = 3; sctx.beginPath(); sctx.arc(tk.mark.x * W, tk.mark.y * Hh, 10 + 30 * k, 0, Math.PI * 2); sctx.stroke(); sctx.restore(); }
+  if (tr.face?.norm) { sctx.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < tr.face.norm.length; i += 5) { const q = tr.face.norm[i]; sctx.fillRect(q.x * W - 1, q.y * Hh - 1, 2, 2); } }
+}
+
+let last = performance.now(), frames = 0, fpsT = last, fps = 0, shotCb = null, hudT = 0;
+const cam = { y: 0.8, h: 1.7 };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = S.testDt || Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  frames++;
+  if (now - fpsT > 1000) {
+    fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now;
+    if (S.mode === 'camera' && !S.testDt) { Qs.low = fps < 22 ? Qs.low + 1 : Math.max(0, Qs.low - 1); if (Qs.low >= 3 && Qs.level < 3) { Qs.low = 0; degrade(); } }
+  }
+
+  let tr = null;
+  if (S.mode === 'camera') {
+    if (!tk.worker) trackStep(now); const L = tk.latest;
+    const fresh = (o, k, min) => o && now - o.t < Math.max(min, 2600 / Math.max(0.7, tk.fps[k] || 30));   // 추적이 느린 기기에서도 깜빡이지 않게
+    const face = fresh(L.faceCrop, 'face', 350) ? L.faceCrop : (fresh(L.face, 'faceVid', 400) ? L.face : null);
+    const hands = [];
+    for (const p of ['L', 'R']) if (fresh(L.handCrop[p], 'hand' + p, 350)) hands.push(L.handCrop[p]);
+    if (L.hands && fresh(L.hands, 'hands', 400)) for (const h of L.hands.list) hands.push(h);
+    tr = { pose: fresh(L.pose, 'pose', 500) ? L.pose : null, face, hands, vw: tk.vw, vh: tk.vh };
+  }
+  solve(dt, tr);
+  if (S.vrm) updateVrm(S.vrm, dt);
+
+  // 카메라 프레이밍: 다리가 안 보이면 상반신으로 부드럽게 확대
+  const h = S.height, k = S.upperOnly;
+  cam.h = damp(cam.h, h * (1.18 + (0.66 - 1.18) * k), 3, dt); cam.y = damp(cam.y, h * (0.5 + (0.74 - 0.5) * k), 3, dt);
+  const dist = Math.max(cam.h, 1.9 * h * 0.62 / Math.max(0.6, camera.aspect)) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  cam.x = damp(cam.x || 0, (S.px || 0) * 0.35, 4, dt);            // 옆으로 크게 움직이면 카메라도 조금 따라간다
+  camera.position.set(cam.x, cam.y, dist); camera.lookAt(cam.x, cam.y, 0);
+  if (S.rig) { const hp = S.rig.nodes.hips.getWorldPosition(V()); shadow.position.set(hp.x, 0.002, hp.z); }
+  renderer.render(scene, camera);
+  if (shotCb) { const cb = shotCb; shotCb = null; $('c').toBlob(cb, 'image/png'); }
+
+  hudT += dt;
+  if (hudT > 0.15) {
+    hudT = 0;
+    if (S.mode === 'camera') {
+      const dots = document.querySelectorAll('#dots i'); dots[0].classList.toggle('ok', !!tr.pose); dots[1].classList.toggle('ok', tr.hands.length > 0); dots[2].classList.toggle('ok', !!tr.face);
+      if (S.pip) drawSkeleton(tr);
+      $('hint').classList.toggle('on', !tr.pose && !tr.face);
+      $('dbg').textContent = `${Math.round(fps)}fps · ${S.hands ? '손가락' : '큰 관절'}${S.face ? '+표정' : ''} · 몸워커${W.body2 ? 2 : 1} · ${tk.worker ? '워커' : '메인'} · ${tk.delegate} · ${tk.vw}x${tk.vh} · 지연 ${Math.round(tk.lat || 0)}ms\n화면보정 ${enh.info || '-'} · 부드러움 ${(tk.slow).toFixed(2)}\n몸 ${(tk.fps.pose || 0).toFixed(0)} 얼굴 ${(tk.fps.face || 0).toFixed(0)}+${(tk.fps.faceVid || 0).toFixed(0)} 손 ${(tk.fps.handL || 0).toFixed(0)}/${(tk.fps.handR || 0).toFixed(0)}+${(tk.fps.hands || 0).toFixed(0)}`;
+    }
+  }
+}
+
+// ───────────────────────── 버튼 ─────────────────────────
+const setMirror = (v) => { S.mirror = v; $('bMirror').classList.toggle('off', !v); $('bMirror').dataset.tip = v ? '거울 모드' : '따라하기 모드'; $('pip').classList.toggle('mir', v); };
+$('bMirror').onclick = () => { setMirror(!S.mirror); toast(S.mirror ? '거울 모드' : '따라하기 모드'); };
+// 카메라 화면 보기: 작게(왼쪽 아래) → 반반(왼쪽 절반 카메라·오른쪽 절반 캐릭터) → 끔
+S.view = 'small';
+function updatePip() {
+  const show = S.view !== 'off' && S.mode === 'camera'; S.pip = S.view !== 'off';
+  $('pip').classList.toggle('hide', !show); $('pip').classList.toggle('split', show && S.view === 'split'); document.body.classList.toggle('split', show && S.view === 'split'); resize();
+  $('bPip').classList.toggle('off', S.view === 'off'); $('bPip').dataset.tip = { small: '내 모습: 작게 (누르면 반반)', split: '내 모습: 반반 (누르면 끔)', off: '내 모습: 끔 (누르면 작게)' }[S.view];
+}
+$('bPip').onclick = () => { S.view = { small: 'split', split: 'off', off: 'small' }[S.view]; updatePip(); };
+// 카메라 화면에서 사람을 누르면(마우스·터치) 그 사람을 따라 한다
+function pipToVideo(ev) {
+  const r = $('pip').getBoundingClientRect(), vw = tk.vw || 640, vh = tk.vh || 480, split = S.view === 'split';
+  const sc = split ? Math.min(r.width / vw, r.height / vh) : Math.max(r.width / vw, r.height / vh), cw = vw * sc, ch = vh * sc, ox = (r.width - cw) / 2, oy = (r.height - ch) / 2;
+  let x = (ev.clientX - r.left - ox) / cw; const y = (ev.clientY - r.top - oy) / ch; if (S.mirror) x = 1 - x;
+  return (x < 0 || x > 1 || y < 0 || y > 1) ? null : { x, y };
+}
+function focusAt(x, y) {
+  if (!tk.worker) { toast('이 기기에서는 사람 선택을 지원하지 않아요'); return; }
+  tk.focusX = x; tk.focusY = y; tk.who = null; tk.swT = 0; tk.filt = {}; tk.latest.pose = null; tk.latest.face = tk.latest.faceCrop = tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null };
+  S.baseY = undefined; S.swap = false; S.yawA = undefined; S.lastTorso = null; tk.crop.c = x; tk.crop.w = FOCUS_W; tk.mark = { x, y, t: performance.now() }; tk.poseT0 = performance.now();
+  $('bAuto').classList.remove('hidden'); toast('이 사람을 따라 해요');
+}
+$('pip').addEventListener('pointerdown', (ev) => { const p = pipToVideo(ev); if (p) { ev.preventDefault(); focusAt(p.x, p.y); } });
+$('bAuto').onclick = () => { tk.focusX = null; tk.who = null; tk.filt = {}; tk.crop.c = 0.5; tk.crop.w = CENTER_W; S.swap = false; S.yawA = undefined; S.lastTorso = null; $('bAuto').classList.add('hidden'); toast('가운데 사람을 자동으로 따라 해요'); };
+$('bCal').onclick = () => { calQ.copy(rawHeadQ).invert(); cal.done = true; if (S.lastAlpha !== undefined) { S.camPitch = S.lastAlpha; S.pitchInit = true; } toast('정면으로 맞췄어요'); };
+$('bDetail').onclick = async () => {   // 표정 인식 켜기/끄기(손가락은 기본으로 항상 켜짐)
+  const btn = $('bDetail');
+  if (S.face) { S.face = false; tk.latest.face = tk.latest.faceCrop = null; btn.classList.add('off'); btn.dataset.tip = '표정 인식 켜기 (느려질 수 있어요)'; toast('표정 끔 · 몸과 손가락만 읽어요'); return; }
+  toast('표정 인식을 불러오는 중…', 8000);
+  try { await enableDetail('face'); S.face = true; btn.classList.remove('off'); btn.dataset.tip = '표정 인식 끄기'; toast('표정 켜짐 · 느리면 다시 눌러 끄세요'); }
+  catch (e) { console.warn(e); toast('표정 인식을 켤 수 없어요'); }
+};
+$('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
+$('bCam').onclick = async () => {
+  const c = S.cams || []; if (c.length < 2) return; const i = Math.max(0, c.findIndex((d) => d.deviceId === S.camId));
+  try { await startCamera(c[(i + 1) % c.length].deviceId); toast('카메라를 바꿨어요'); } catch (e) { toast('카메라를 열 수 없어요'); }
+};
+$('bShot').onclick = async () => {
+  for (const n of ['3', '2', '1']) { $('count').textContent = n; await new Promise((r) => setTimeout(r, 800)); }
+  $('count').textContent = ''; $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
+  shotCb = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `photo-${Date.now()}.png`; document.body.append(a); a.click(); a.remove(); toast('사진을 저장했어요'); };
+};
+addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); if (k === 'm') $('bMirror').click(); else if (k === 'c') $('bCal').click(); else if (k === 'p') $('bShot').click(); else if (k === 'f') $('bFull').click(); else if (k === 'd') $('dbg').classList.toggle('on'); });
+
+// ───────────────────────── 시작 ─────────────────────────
+const go = $('go'), msg = $('msg');
+const ai = initTracker().catch((e) => { console.error(e); tk.initError = e; });          // 페이지가 열리자마자 AI 모델도 미리 불러온다
+const chr = loadCharacter((p) => { go.textContent = `불러오는 중… ${Math.round(p * 100)}%`; });
+Promise.all([chr, ai]).then(() => { S.ready = true; go.disabled = false; go.textContent = '시작하기'; if (tk.initError) { msg.textContent = 'AI 엔진을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; go.disabled = true; } })
+  .catch((e) => { msg.textContent = '캐릭터를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'; console.error(e); });
+go.onclick = async () => {
+  if (!S.ready || tk.initError) return;
+  go.disabled = true; go.textContent = '카메라 연결 중…'; msg.textContent = '';
+  try {
+    await startCamera(); S.mode = 'camera'; updatePip();
+    $('start').classList.add('hidden'); toast('손을 흔들어 보세요');
+  } catch (e) {
+    console.error(e);
+    msg.textContent = e.name === 'NotAllowedError' ? '카메라를 허용해 주세요. (주소창 왼쪽 자물쇠 → 카메라 허용)' : e.name === 'NotFoundError' ? '연결된 카메라가 없어요.' : (e.message || String(e));
+    go.disabled = false; go.textContent = '다시 시도';
+  }
+};
+requestAnimationFrame(frame);
+window.__app = { S, tk, scene, camera, renderer, solve, cal };
+</script>
+</body>
+</html>
