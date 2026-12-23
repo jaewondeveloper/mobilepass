@@ -83,7 +83,7 @@
 <div id="dock">
   <button class="ib" id="bMirror" data-tip="거울 모드"><svg viewBox="0 0 24 24"><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="M4 12H2"/><path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z"/><path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z"/></svg></button>
   <button class="ib" id="bPip" data-tip="내 모습"><svg viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
-  <button class="ib off hidden" id="bDetail" data-tip="상세 인식 켜기 (손가락·표정, 느려질 수 있어요)"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+  <button class="ib off hidden" id="bDetail" data-tip="표정 인식 켜기 (느려질 수 있어요)"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
   <button class="ib" id="bCal" data-tip="정면 맞추기"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg></button>
   <button class="ib hidden" id="bCam" data-tip="카메라 바꾸기"><svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg></button>
   <button class="ib" id="bShot" data-tip="사진"><svg viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></svg></button>
@@ -128,7 +128,7 @@ const MODEL_URLS = [
   'https://cdn.jsdelivr.net/gh/pixiv/three-vrm@dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm',
   'https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm',
 ];
-const S = { detail: false, prMul: 1, mirror: true, pip: true, mode: 'idle', rig: null, vrm: null, upperOnly: 0, height: 1.6, ready: false };
+const S = { hands: true, face: false, prMul: 1, mirror: true, pip: true, mode: 'idle', rig: null, vrm: null, upperOnly: 0, height: 1.6, ready: false };
 
 function toast(text, ms = 1600) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
 
@@ -852,20 +852,25 @@ async function initWorkers() {   // 기본: 몸 인식 워커 하나(가벼운 �
   tk.delegate = rb.used.pose || '?'; tk.worker = true;
   W.body.onmessage = (e) => onWorkerMsg('body', e.data); W.body.onerror = (ev) => console.warn('워커 오류', ev.message);
 }
-async function enableDetail() {   // 상세 인식(손가락·표정)용 워커: 켤 때 처음 한 번만 만든다
-  if (W.detail) return;
+async function enableDetail(part) {   // part: 'hands'(손가락) | 'face'(표정). 얼굴·손 워커는 처음 필요할 때 한 번만 만들고 모델만 더한다
   const fopt = { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 };
   const FP = ['faceLandmarks', 'faceBlendshapes', 'facialTransformationMatrixes'], HP = ['landmarks', 'worldLandmarks'];
-  const w = makeWorker();
-  const models = [
+  if (!W.detail) { const w = makeWorker(); w.onmessage = (e) => onWorkerMsg('detail', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message); W.detail = w; }
+  const models = part === 'face' ? [
     { key: 'faceImg', cls: 'FaceLandmarker', mode: 'IMAGE', pick: FP, opts: fopt, sources: await modelSources([FACE_URL]) },
     { key: 'faceVid', cls: 'FaceLandmarker', mode: 'VIDEO', pick: FP, opts: { ...fopt, numFaces: 3 }, sources: await modelSources([FACE_URL]) },
-    { key: 'handImg', cls: 'HandLandmarker', mode: 'IMAGE', pick: HP, opts: { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },
-    { key: 'handVid', cls: 'HandLandmarker', mode: 'VIDEO', pick: HP, opts: { numHands: 4, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },
+  ] : [
+    { key: 'handImg', cls: 'HandLandmarker', mode: 'IMAGE', pick: HP, opts: { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3 }, sources: await modelSources([HAND_URL]) },   // 손목 주변 작은 영역만 보는 가벼운 손 인식
   ];
-  const rd = await sendInit(w, models);
-  for (const k of ['faceImg', 'faceVid', 'handImg', 'handVid']) W.avail[k] = !rd.failed.includes(k);
-  w.onmessage = (e) => onWorkerMsg('detail', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message); W.detail = w;
+  const rd = await sendInit(W.detail, models);
+  for (const m of models) W.avail[m.key] = !rd.failed.includes(m.key);
+}
+async function addBody2() {   // 몸 인식 워커를 하나 더: 카메라 프레임을 번갈아 처리해서 갱신 횟수를 늘린다
+  if (W.body2 || !tk.worker || (navigator.hardwareConcurrency || 2) < 4) return;
+  const w = makeWorker(); w.onmessage = (e) => onWorkerMsg('body2', e.data); w.onerror = (ev) => console.warn('워커 오류', ev.message);
+  const rb = await sendInit(w, [{ key: 'pose', cls: 'PoseLandmarker', mode: 'VIDEO', pick: ['landmarks', 'worldLandmarks'], opts: { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.3 }, sources: await modelSources(POSE_URLS) }]);
+  if (rb.failed.includes('pose')) { w.terminate(); return; }
+  W.body2 = w; W.busy.body2 = false; tk.ts.pose2 = 0;
 }
 const CENTER_W = 0.56;   // 처음 찾을 때 가운데 몇 %만 볼지(화면 가로 기준)
 // 보는 띠는 따라 하는 사람을 따라 움직이고, 팔다리를 벌리면 몸 폭에 맞춰 넓어진다. 사람을 놓치고 1.2초가 지나면 다시 가운데로 돌아간다.
@@ -890,22 +895,22 @@ function onVideoFrame(now) {   // 새 카메라 프레임이 올 때마다
   tk.mainMs = (tk.mainMs || 0) + performance.now() - m0;   // 인식 때문에 화면 스레드를 쓴 시간(진단용)
 }
 function kick(now) {   // 일할 수 있는 워커가 놀고 있으면 최신 프레임을 보낸다
-  if (!W.busy.body && tk.bodySeq !== tk.frameSeq) dispatchBody(now);
+  for (const role of ['body', 'body2']) if (W[role] && !W.busy[role] && tk.bodySeq !== tk.frameSeq) dispatchBody(now, role);
   if (!W.busy.detail && tk.detailSeq !== tk.frameSeq) dispatchDetail(now);
 }
-function dispatchBody(now) {
-  W.busy.body = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, ts = Math.max((tk.ts.pose || 0) + 1, Math.round(now)); tk.ts.pose = ts;
+function dispatchBody(now, role = 'body') {
+  W.busy[role] = true; tk.bodySeq = tk.frameSeq; const id = ++W.id, tsk = role === 'body' ? 'pose' : 'pose2', ts = Math.max((tk.ts[tsk] || 0) + 1, Math.round(now)); tk.ts[tsk] = ts;
   // 화면 가운데 세로 띠만 AI 에 넘긴다: 옆에 서 있거나 지나가는 사람은 아예 보지 않고, 한 명만 찾으니 더 빠르다
   const CR = updateCrop(now), cwF = CR.w, cw = Math.round(tk.vw * cwF), sx = Math.round(clamp(CR.c - cwF / 2, 0, 1 - cwF) * tk.vw), sh = Math.min(384, tk.vh), sw = Math.round(sh * cw / tk.vh);
   createImageBitmap(src(), sx, 0, cw, tk.vh, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'medium' }).catch(() => createImageBitmap(src(), sx, 0, cw, tk.vh))
-    .then((b) => { W.meta.set(id, { kind: 'pose', t0: now, cx: sx / tk.vw, cs: cw / tk.vw }); W.body.postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy.body = false; });
+    .then((b) => { W.meta.set(id, { kind: 'pose', t0: now, cx: sx / tk.vw, cs: cw / tk.vw }); W[role].postMessage({ type: 'run', key: 'pose', id, ts, bitmap: b }, [b]); }).catch(() => { W.busy[role] = false; });
 }
 function dispatchDetail(now) {
-  if (!S.detail || !W.detail) return;
+  if (!W.detail || (!S.hands && !S.face)) return;
   const L = tk.latest, hasHead = !!headRect(), tasks = [];
-  if (hasHead && W.avail.faceImg) tasks.push('face');
-  if (W.avail.faceVid && (!hasHead || !L.faceCrop || (Qs.level < 1 && now - L.faceCrop.t > 400) || now - L.faceCrop.t > 1500)) tasks.push('faceVid');
-  for (const p of ['L', 'R']) if (W.avail.handImg && handRect(p)) tasks.push('hand' + p);
+  if (S.face && hasHead && W.avail.faceImg) tasks.push('face');
+  if (S.face && W.avail.faceVid && (!hasHead || !L.faceCrop || (Qs.level < 1 && now - L.faceCrop.t > 400) || now - L.faceCrop.t > 1500)) tasks.push('faceVid');
+  for (const p of ['L', 'R']) if (S.hands && W.avail.handImg && handRect(p)) tasks.push('hand' + p);
   const cropsOk = L.handCrop.L && L.handCrop.R && now - L.handCrop.L.t < 300 && now - L.handCrop.R.t < 300;
   if (W.avail.handVid && !cropsOk && (Qs.level < 1 || !L.pose)) tasks.push('hands');
   let best = null, bu = 0.999;   // 오래 못 돈 것부터
@@ -922,6 +927,7 @@ function onWorkerMsg(role, m) {
   if (m.type === 'err') { W.busy[role] = false; W.meta.delete(m.id); if (W.errs++ < 3) console.warn('인식 오류', m.msg); kick(performance.now()); return; }
   if (m.type !== 'res') return;
   const meta = W.meta.get(m.id); W.meta.delete(m.id); W.busy[role] = false; if (!meta) return;
+  if (meta.kind === 'pose') { if (meta.t0 < (tk.poseT0 || 0)) { kick(performance.now()); return; } tk.poseT0 = meta.t0; }   // 더 새로운 결과가 이미 처리됐으면 버림
   const now = performance.now(), m0 = now; let r = m.r;
   if (meta.kind === 'pose' && meta.cs && r.landmarks) for (const L of r.landmarks) for (const p of L) p.x = meta.cx + p.x * meta.cs;   // 가운데 띠 좌표 → 전체 화면 좌표
   if (tk.hook) r = tk.hook(meta.kind, r) || r;
@@ -936,7 +942,7 @@ function watchFrames() {   // 카메라가 새 프레임을 줄 때마다 onVide
   else { let lastT = -1; const poll = () => { if (!tk.on) { tk.watching = false; return; } if (video.currentTime !== lastT) { lastT = video.currentTime; onVideoFrame(performance.now()); } requestAnimationFrame(poll); }; requestAnimationFrame(poll); }
 }
 async function initTracker() {
-  try { await initWorkers(); tk.ready = true; $('bDetail').classList.remove('hidden'); }
+  try { await initWorkers(); tk.ready = true; $('bDetail').classList.remove('hidden'); setTimeout(() => { enableDetail('hands').catch((e) => console.warn('손 인식 준비 실패', e)); }, 300); setTimeout(() => { addBody2().catch((e) => console.warn('두 번째 몸 인식 준비 실패', e)); }, 1500); }
   catch (e) { console.warn('워커 인식을 쓸 수 없어서 기본 방식으로 전환해요', e); tk.worker = false; for (const w of [W.body, W.detail]) { try { w && w.terminate(); } catch (e2) {} } W.body = W.detail = null; await initLegacy(); }
 }
 
@@ -993,7 +999,7 @@ function frame(now) {
       const dots = document.querySelectorAll('#dots i'); dots[0].classList.toggle('ok', !!tr.pose); dots[1].classList.toggle('ok', tr.hands.length > 0); dots[2].classList.toggle('ok', !!tr.face);
       if (S.pip) drawSkeleton(tr);
       $('hint').classList.toggle('on', !tr.pose && !tr.face);
-      $('dbg').textContent = `${Math.round(fps)}fps · ${S.detail ? '상세' : '큰 관절'} · ${tk.worker ? '워커' : '메인'} · ${tk.delegate} · ${tk.vw}x${tk.vh} · 지연 ${Math.round(tk.lat || 0)}ms\n화면보정 ${enh.info || '-'} · 부드러움 ${(tk.slow).toFixed(2)}\n몸 ${(tk.fps.pose || 0).toFixed(0)} 얼굴 ${(tk.fps.face || 0).toFixed(0)}+${(tk.fps.faceVid || 0).toFixed(0)} 손 ${(tk.fps.handL || 0).toFixed(0)}/${(tk.fps.handR || 0).toFixed(0)}+${(tk.fps.hands || 0).toFixed(0)}`;
+      $('dbg').textContent = `${Math.round(fps)}fps · ${S.hands ? '손가락' : '큰 관절'}${S.face ? '+표정' : ''} · 몸워커${W.body2 ? 2 : 1} · ${tk.worker ? '워커' : '메인'} · ${tk.delegate} · ${tk.vw}x${tk.vh} · 지연 ${Math.round(tk.lat || 0)}ms\n화면보정 ${enh.info || '-'} · 부드러움 ${(tk.slow).toFixed(2)}\n몸 ${(tk.fps.pose || 0).toFixed(0)} 얼굴 ${(tk.fps.face || 0).toFixed(0)}+${(tk.fps.faceVid || 0).toFixed(0)} 손 ${(tk.fps.handL || 0).toFixed(0)}/${(tk.fps.handR || 0).toFixed(0)}+${(tk.fps.hands || 0).toFixed(0)}`;
     }
   }
 }
@@ -1003,12 +1009,12 @@ const setMirror = (v) => { S.mirror = v; $('bMirror').classList.toggle('off', !v
 $('bMirror').onclick = () => { setMirror(!S.mirror); toast(S.mirror ? '거울 모드' : '따라하기 모드'); };
 $('bPip').onclick = () => { S.pip = !S.pip; $('bPip').classList.toggle('off', !S.pip); $('pip').classList.toggle('hide', !S.pip || S.mode !== 'camera'); };
 $('bCal').onclick = () => { calQ.copy(rawHeadQ).invert(); cal.done = true; if (S.lastAlpha !== undefined) { S.camPitch = S.lastAlpha; S.pitchInit = true; } toast('정면으로 맞췄어요'); };
-$('bDetail').onclick = async () => {
+$('bDetail').onclick = async () => {   // 표정 인식 켜기/끄기(손가락은 기본으로 항상 켜짐)
   const btn = $('bDetail');
-  if (S.detail) { S.detail = false; tk.latest.face = tk.latest.faceCrop = tk.latest.hands = null; tk.latest.handCrop = { L: null, R: null }; btn.classList.add('off'); btn.dataset.tip = '상세 인식 켜기 (손가락·표정, 느려질 수 있어요)'; toast('가벼운 모드: 큰 관절만 읽어요'); return; }
-  toast('상세 인식을 불러오는 중…', 8000);
-  try { await enableDetail(); S.detail = true; btn.classList.remove('off'); btn.dataset.tip = '상세 인식 끄기'; toast('상세 인식 켜짐 · 느리면 다시 눌러 끄세요'); }
-  catch (e) { console.warn(e); toast('상세 인식을 켤 수 없어요'); }
+  if (S.face) { S.face = false; tk.latest.face = tk.latest.faceCrop = null; btn.classList.add('off'); btn.dataset.tip = '표정 인식 켜기 (느려질 수 있어요)'; toast('표정 끔 · 몸과 손가락만 읽어요'); return; }
+  toast('표정 인식을 불러오는 중…', 8000);
+  try { await enableDetail('face'); S.face = true; btn.classList.remove('off'); btn.dataset.tip = '표정 인식 끄기'; toast('표정 켜짐 · 느리면 다시 눌러 끄세요'); }
+  catch (e) { console.warn(e); toast('표정 인식을 켤 수 없어요'); }
 };
 $('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
 $('bCam').onclick = async () => {
